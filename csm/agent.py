@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import __version__, accounts, codex, common, move, skills, updater
+from . import __version__, accounts, codex, common, move, rbrowser, skills, updater
 from .config import load_config
 
 HERE = Path(__file__).resolve().parent
@@ -578,6 +578,22 @@ def _make_handler(agent: Agent):
                 return self._send(agent.health())
             if u.path == "/idle":
                 return self._send({"idleSeconds": common.user_idle_seconds()})
+            if u.path == "/rb/tabs":
+                return self._send(rbrowser.tabs())
+            if u.path == "/rb/frame":
+                def num(k, d):
+                    try:
+                        return float((q.get(k) or [d])[0])
+                    except ValueError:
+                        return float(d)
+                try:
+                    return self._send(rbrowser.frame((q.get("target") or [""])[0],
+                                                     int(num("w", 400)), int(num("h", 800)),
+                                                     num("dpr", 2), (q.get("last") or [""])[0]))
+                except LookupError as e:
+                    return self._send({"error": str(e), "gone": True}, 404)
+                except Exception as e:
+                    return self._send({"error": str(e)}, 500)
             # ?codex=0 skips Codex entirely. Listing it means reading every
             # rollout on the machine — 518 files / 3.9GB here, mostly one-shot
             # `codex exec` calls — on every folder click.
@@ -687,6 +703,18 @@ def _make_handler(agent: Agent):
                 if not tok or not code:
                     return self._send({"error": "token and code required"}, 400)
                 return self._send(accounts.login_code(tok, code))
+            if u.path.startswith("/rb/"):
+                b = body or {}
+                what = u.path[4:]
+                if what == "open":
+                    return self._send(rbrowser.open_tab(b.get("url") or ""))
+                if what == "close":
+                    return self._send(rbrowser.close_tab(b.get("target") or ""))
+                if what == "release":
+                    return self._send(rbrowser.release(b.get("target") or ""))
+                if what == "act":
+                    return self._send(rbrowser.act(b.get("target") or "", b))
+                return self._send({"error": "not found"}, 404)
             if u.path == "/stop":
                 if not body or not body.get("sessionId"):
                     return self._send({"error": "sessionId required"}, 400)

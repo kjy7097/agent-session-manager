@@ -226,6 +226,8 @@ def _make_handler(cfg: dict):
             u = urlparse(self.path)
             if u.path in ("/", "/index.html"):
                 return self._serve_static("index.html")
+            if u.path == "/rb":
+                return self._serve_static("rb.html")
             if u.path == "/api/machines":
                 return self._json({"machines": refresh()})
             if u.path == "/enroll":
