@@ -599,10 +599,24 @@ class Agent:
                 return token, d
         return None, None
 
+    @staticmethod
+    def _prompt_up(session_id: str) -> bool:
+        """True while the session's live status says a permission prompt or
+        menu is on screen: typed text or keys would land in that prompt."""
+        for x in common.live_sessions():
+            if x.get("session_id") == session_id:
+                return (x.get("status") or "") in common.PROMPT_STATUSES
+        return False
+
     def say(self, session_id: str, item: dict) -> dict:
+        """Text or keys into the session (/session/say, /session/keys).
+        Refused with `prompt_up` while a prompt is up; menus are answered
+        only through answer(), which requires one."""
         _, d = self.talkable(session_id)
         if d is None:
             return {"ok": False, "error": "not_talkable"}
+        if self._prompt_up(session_id):
+            return {"ok": False, "error": "prompt_up"}
         inbox.post(d, item)
         return {"ok": True}
 

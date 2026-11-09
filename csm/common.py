@@ -297,8 +297,10 @@ def session_state(session_id: str) -> dict:
       `pending` is null: Claude flushes the tool_use to the transcript late,
       so a prompt can be on screen with pending still null ("a prompt is up
       but unreadable").
-    pending: only tool_uses after the last real user turn (an orphan from a
-      crashed turn never counts): {"kind":"question","questions":[...]} or
+    pending: only while status is "waiting" (an open tool_use on an idle,
+      busy or offline session is a stale leftover, not a prompt), and only
+      tool_uses after the last real user turn (an orphan from a crashed turn
+      never counts): {"kind":"question","questions":[...]} or
       {"kind":"permission","tool","summary"}.
     talkable is filled in by the agent (it knows the launchers)."""
     status = "offline"
@@ -356,7 +358,8 @@ def session_state(session_id: str) -> dict:
     out["last_assistant_text"] = last_text
     out["turn_done"] = status != "busy" and last_kind == "text" and not open_uses
     pending = None
-    for b in open_uses.values():       # insertion order: the newest open wins
+    waiting = status in PROMPT_STATUSES
+    for b in open_uses.values() if waiting else ():   # newest open wins
         inp = b.get("input") if isinstance(b.get("input"), dict) else {}
         if b.get("name") == "AskUserQuestion":
             qs = []
@@ -368,7 +371,7 @@ def session_state(session_id: str) -> dict:
                                            for o in q.get("options") or []]})
             if qs:
                 pending = {"kind": "question", "questions": qs}
-        elif status != "busy":
+        else:
             detail = inp.get("command") or inp.get("file_path") or inp.get("path") or ""
             if not detail:
                 detail = next((v for v in inp.values() if isinstance(v, str)), "")

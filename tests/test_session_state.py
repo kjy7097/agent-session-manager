@@ -29,22 +29,31 @@ class SessionStateTest(unittest.TestCase):
         self.assertEqual(state("turn_done", None)["status"], "offline")
 
     def test_pending_question_parsed(self):
-        s = state("pending_question")
+        s = state("pending_question", "waiting")
         self.assertEqual(s["pending"], {"kind": "question", "questions": [
             {"question": "사과 or 배?", "multiSelect": False, "options": ["사과", "배"]}]})
+        self.assertTrue(s["prompt_up"])
         self.assertFalse(s["turn_done"])
+
+    def test_question_not_pending_unless_waiting(self):
+        # an open AskUserQuestion on an idle/busy/offline session is a stale leftover
+        for status in ("idle", "busy", None):
+            s = state("pending_question", status)
+            self.assertIsNone(s["pending"], status)
+            self.assertFalse(s["prompt_up"], status)
 
     def test_answered_question_not_pending(self):
         s = state("answered_question")
         self.assertIsNone(s["pending"])
         self.assertTrue(s["turn_done"])
 
-    def test_pending_permission_when_idle_with_open_tool_use(self):
-        s = state("pending_permission")
+    def test_pending_permission_only_while_waiting(self):
+        s = state("pending_permission", "waiting")
         self.assertEqual(s["pending"]["kind"], "permission")
         self.assertEqual(s["pending"]["tool"], "Bash")
         self.assertEqual(s["pending"]["summary"], "Bash: rm -rf /tmp/" + "x" * 68)
-        self.assertIsNone(state("pending_permission", "busy")["pending"])
+        for status in ("busy", "idle", None):
+            self.assertIsNone(state("pending_permission", status)["pending"], status)
 
     def test_meta_and_tool_result_user_entries_are_not_user_turns(self):
         s = state("meta_entries")
@@ -124,6 +133,35 @@ class AnswerTest(unittest.TestCase):
         res, posted = self.run_answer(self.q(False), [{"picks": [0]}], prompt_up=False)
         self.assertEqual((res, posted), ({"ok": False, "error": "no_prompt"}, []))
         self.assertEqual(self.run_answer(self.q(False), [{"picks": [0]}], talkable=False)[0],
+                         {"ok": False, "error": "not_talkable"})
+
+
+class SayTest(unittest.TestCase):
+    def run_say(self, status, talkable=True, item=None):
+        from csm import agent as agent_mod
+        ag = agent_mod.Agent.__new__(agent_mod.Agent)
+        ag.talkable = lambda sid: ("tok", Path("/x")) if talkable else (None, None)
+        posted = []
+        live = [{"session_id": "sid", "status": status}] if status else []
+        with mock.patch.object(common, "live_sessions", return_value=live), \
+                mock.patch.object(agent_mod.inbox, "post", lambda d, it: posted.append(it)):
+            res = ag.say("sid", item or {"type": "text", "text": "hi"})
+        return res, posted
+
+    def test_say_refused_while_prompt_up(self):
+        self.assertEqual(self.run_say("waiting"), ({"ok": False, "error": "prompt_up"}, []))
+
+    def test_keys_refused_while_prompt_up(self):
+        res, posted = self.run_say("waiting", item={"type": "keys", "keys": ["Esc"]})
+        self.assertEqual((res, posted), ({"ok": False, "error": "prompt_up"}, []))
+
+    def test_say_posts_when_idle_or_busy(self):
+        for status in ("idle", "busy"):
+            res, posted = self.run_say(status)
+            self.assertEqual((res, posted), ({"ok": True}, [{"type": "text", "text": "hi"}]))
+
+    def test_not_talkable_wins(self):
+        self.assertEqual(self.run_say("waiting", talkable=False)[0],
                          {"ok": False, "error": "not_talkable"})
 
 
