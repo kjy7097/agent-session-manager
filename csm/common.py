@@ -238,9 +238,69 @@ def session_preview(session_id: str, limit: int = 40) -> dict:
     }
 
 
+PROMPT_STATUSES = ("waiting",)   # pid-file status while a permission prompt or
+                                 # AskUserQuestion menu is up (waitingFor is
+                                 # "permission prompt" / "input needed")
+_TAIL_START = 256 * 1024
+
+
+def _is_real_user(obj: dict) -> bool:
+    """A turn the person started: not meta, not a tool_result, not a hook or
+    command envelope, not the marker Esc leaves behind."""
+    if obj.get("type") != "user" or obj.get("isMeta"):
+        return False
+    txt = _text((obj.get("message") or {}).get("content")).strip()
+    return bool(txt) and not txt.startswith(("<", "[Request interrupted"))
+
+
+def _last_turn(path: Path) -> tuple[list[dict], str]:
+    """Entries from the last real user turn to the end of the transcript, and
+    the last ai-title seen in that window. Reads a bounded tail (growing
+    until a real user turn shows up) instead of the whole file: transcripts
+    run to hundreds of MB and this is polled."""
+    size = path.stat().st_size
+    window = _TAIL_START
+    while True:
+        start = max(0, size - window)
+        with path.open("rb") as fh:
+            fh.seek(start)
+            data = fh.read()
+        lines = data.split(b"\n")
+        if start > 0:
+            lines = lines[1:]            # first line is cut off
+        objs = []
+        for ln in lines:
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                objs.append(json.loads(ln))
+            except ValueError:
+                continue                 # partial last line, still being written
+        idx = next((i for i in range(len(objs) - 1, -1, -1) if _is_real_user(objs[i])), None)
+        if idx is not None or start == 0:
+            break
+        window *= 4
+    title = ""
+    for o in objs:
+        if o.get("type") == "ai-title":
+            title = o.get("aiTitle") or title
+    return (objs[idx:] if idx is not None else objs), title
+
+
 def session_state(session_id: str) -> dict:
-    """Where a session's turn stands, for a voice front end: status, the
-    final assistant text, and any menu it is waiting on (see Agent.say)."""
+    """Where a session's turn stands, for a voice front end.
+
+    status: the live pid-file status ("busy", "idle", "waiting", ...) or
+      "offline". prompt_up: True while status is "waiting", i.e. Claude is
+      showing a permission prompt or a menu. That is the only signal when
+      `pending` is null: Claude flushes the tool_use to the transcript late,
+      so a prompt can be on screen with pending still null ("a prompt is up
+      but unreadable").
+    pending: only tool_uses after the last real user turn (an orphan from a
+      crashed turn never counts): {"kind":"question","questions":[...]} or
+      {"kind":"permission","tool","summary"}.
+    talkable is filled in by the agent (it knows the launchers)."""
     status = "offline"
     for x in live_sessions():
         if x.get("session_id") == session_id:
@@ -248,58 +308,50 @@ def session_state(session_id: str) -> dict:
             break
     out = {"status": status, "title": "", "last_user_ts": None,
            "last_assistant_text": "", "turn_done": False, "pending": None,
-           "talkable": False}
+           "prompt_up": status in PROMPT_STATUSES, "talkable": False}
     f = find_session_file(session_id)
     if f is None:
         return out
-    title = None
+    try:
+        objs, title = _last_turn(f)
+    except OSError:
+        return out
+    if not title:
+        try:
+            from . import scancache
+            st = scancache.scan("claude", f, _new_state, _feed)
+            title = (st or {}).get("ai_title") or ""
+        except Exception:
+            title = ""
     last_user_ts = None
     last_text = ""
     last_kind = None            # "text" if the final message entry ends in text
     open_uses: dict[str, dict] = {}
-    try:
-        with f.open(encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                t = obj.get("type")
-                if t == "ai-title":
-                    title = obj.get("aiTitle") or title
-                    continue
-                if t not in ("user", "assistant"):
-                    continue
-                content = (obj.get("message") or {}).get("content")
-                blocks = content if isinstance(content, list) else []
-                for b in blocks:
-                    if not isinstance(b, dict):
-                        continue
-                    if b.get("type") == "tool_use" and b.get("id"):
-                        open_uses[b["id"]] = b
-                    elif b.get("type") == "tool_result":
-                        open_uses.pop(b.get("tool_use_id"), None)
-                if t == "user":
-                    if obj.get("isMeta"):
-                        continue
-                    txt = _text(content).strip()
-                    if not txt or txt.startswith(("<", "[Request interrupted")):
-                        continue        # tool results, hook/command envelopes, Esc marker
-                    last_user_ts = obj.get("timestamp")
-                    last_text = ""
-                    last_kind = "other"
-                else:
-                    txt = _text(content).strip()
-                    if txt:
-                        last_text = txt
-                    last = blocks[-1] if blocks and isinstance(blocks[-1], dict) else {}
-                    last_kind = "text" if last.get("type") == "text" and txt else "other"
-    except OSError:
-        return out
-    out["title"] = title or ""
+    for obj in objs:
+        t = obj.get("type")
+        if t not in ("user", "assistant"):
+            continue
+        content = (obj.get("message") or {}).get("content")
+        blocks = content if isinstance(content, list) else []
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use" and b.get("id"):
+                open_uses[b["id"]] = b
+            elif b.get("type") == "tool_result":
+                open_uses.pop(b.get("tool_use_id"), None)
+        if t == "user":
+            if _is_real_user(obj):
+                last_user_ts = obj.get("timestamp")
+                last_text = ""
+                last_kind = "other"
+        else:
+            txt = _text(content).strip()
+            if txt:
+                last_text = txt
+            last = blocks[-1] if blocks and isinstance(blocks[-1], dict) else {}
+            last_kind = "text" if last.get("type") == "text" and txt else "other"
+    out["title"] = title
     out["last_user_ts"] = last_user_ts
     out["last_assistant_text"] = last_text
     out["turn_done"] = status != "busy" and last_kind == "text" and not open_uses

@@ -62,57 +62,130 @@ class SessionStateTest(unittest.TestCase):
 
 
 class AnswerTest(unittest.TestCase):
-    def run_answer(self, pending, picks, other=""):
+    def run_answer(self, pending, answers, prompt_up=True, talkable=True):
         from csm import agent as agent_mod
         ag = agent_mod.Agent.__new__(agent_mod.Agent)
-        ag.talkable = lambda sid: ("tok", Path("/x"))
+        ag.talkable = lambda sid: ("tok", Path("/x")) if talkable else (None, None)
         posted = []
-        timers = []
+        st = {"pending": pending, "prompt_up": prompt_up}
+        with mock.patch.object(common, "session_state", return_value=st), \
+                mock.patch.object(agent_mod.inbox, "post", lambda d, it: posted.append(it)):
+            res = ag.answer("sid", answers)
+        return res, posted
 
-        class T:
-            def __init__(self, delay, fn, args):
-                timers.append(args[1])
-
-            def start(self):
-                pass
-
-        with mock.patch.object(common, "session_state", return_value={"pending": pending}), \
-                mock.patch.object(agent_mod.inbox, "post", lambda d, it: posted.append(it)), \
-                mock.patch.object(agent_mod.threading, "Timer", T):
-            res = ag.answer("sid", picks, other)
-        return res, posted, timers
-
-    def q(self, multi=False):
+    def q(self, *multi):
         return {"kind": "question", "questions": [
-            {"question": "q", "multiSelect": multi, "options": ["a", "b", "c"]}]}
+            {"question": "q", "multiSelect": m, "options": ["a", "b", "c"]} for m in multi]}
+
+    def keys(self, *k):
+        return {"type": "keys", "keys": list(k)}
 
     def test_single_pick_is_its_digit(self):
-        res, posted, _ = self.run_answer(self.q(), [1])
-        self.assertEqual((res, posted), ({"ok": True}, [{"type": "keys", "keys": ["2"]}]))
+        res, posted = self.run_answer(self.q(False), [{"picks": [1]}])
+        self.assertEqual((res, posted), ({"ok": True}, [self.keys("2")]))
 
     def test_single_other_opens_field_then_types(self):
-        _, posted, _ = self.run_answer(self.q(), [], "kiwi")
-        self.assertEqual(posted, [{"type": "keys", "keys": ["4"]}, {"type": "text", "text": "kiwi"}])
+        _, posted = self.run_answer(self.q(False), [{"picks": [], "other": "kiwi"}])
+        self.assertEqual(posted, [self.keys("4", "Pause"), {"type": "text", "text": "kiwi"}])
 
-    def test_multi_toggles_then_tab_submit(self):
-        _, posted, _ = self.run_answer(self.q(True), [0, 2])
-        self.assertEqual(posted, [{"type": "keys", "keys": ["1", "3"]},
-                                  {"type": "keys", "keys": ["Tab", "1"]}])
+    def test_multi_toggles_then_tab_and_review_submit(self):
+        _, posted = self.run_answer(self.q(True), [{"picks": [0, 2]}])
+        self.assertEqual(posted, [self.keys("1", "3"), self.keys("Tab"), self.keys("Pause", "1")])
 
-    def test_multi_other_submits_on_a_later_tick(self):
-        _, posted, later = self.run_answer(self.q(True), [0], "kiwi")
-        self.assertEqual(posted[-1], {"type": "text", "text": "kiwi"})
-        self.assertEqual(later[0]["keys"][-1], "1")
+    def test_multi_other_is_one_ordered_plan(self):
+        _, posted = self.run_answer(self.q(True), [{"picks": [0], "other": "kiwi"}])
+        self.assertEqual(posted, [self.keys("1"), self.keys("4", "Pause"),
+                                  {"type": "text", "text": "kiwi"},
+                                  self.keys("Pause", "Down", "Up", "Enter", "Down", "Enter"),
+                                  self.keys("Pause", "1")])
+
+    def test_multi_question_plan(self):
+        _, posted = self.run_answer(self.q(False, True),
+                                    [{"picks": [2]}, {"picks": [0, 1]}])
+        self.assertEqual(posted, [self.keys("3"), self.keys("Pause"), self.keys("1", "2"),
+                                  self.keys("Tab"), self.keys("Pause", "1")])
+
+    def test_answer_count_must_match(self):
+        res, posted = self.run_answer(self.q(False, False), [{"picks": [0]}])
+        self.assertEqual((res, posted), ({"ok": False, "error": "answer_count"}, []))
 
     def test_permission_yes_no(self):
         p = {"kind": "permission", "tool": "Bash", "summary": "Bash: ls"}
-        self.assertEqual(self.run_answer(p, [0])[1], [{"type": "keys", "keys": ["1"]}])
-        self.assertEqual(self.run_answer(p, [1])[1], [{"type": "keys", "keys": ["Esc"]}])
+        self.assertEqual(self.run_answer(p, [{"picks": [0]}])[1], [self.keys("1")])
+        self.assertEqual(self.run_answer(p, [{"picks": [1]}])[1], [self.keys("Esc")])
 
-    def test_bad_input_and_nothing_pending(self):
-        self.assertEqual(self.run_answer(self.q(), [5])[0], {"ok": False, "error": "bad_picks"})
-        self.assertEqual(self.run_answer(self.q(), [])[0], {"ok": False, "error": "bad_picks"})
-        self.assertEqual(self.run_answer(None, [0])[0], {"ok": False, "error": "nothing_pending"})
+    def test_refusals(self):
+        self.assertEqual(self.run_answer(self.q(False), [{"picks": [5]}])[0],
+                         {"ok": False, "error": "bad_picks"})
+        self.assertEqual(self.run_answer(self.q(False), [{"picks": []}])[0],
+                         {"ok": False, "error": "bad_picks"})
+        self.assertEqual(self.run_answer(None, [{"picks": [0]}])[0],
+                         {"ok": False, "error": "nothing_pending"})
+        res, posted = self.run_answer(self.q(False), [{"picks": [0]}], prompt_up=False)
+        self.assertEqual((res, posted), ({"ok": False, "error": "no_prompt"}, []))
+        self.assertEqual(self.run_answer(self.q(False), [{"picks": [0]}], talkable=False)[0],
+                         {"ok": False, "error": "not_talkable"})
+
+
+class TailTest(unittest.TestCase):
+    def write(self, rows):
+        import json, tempfile
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = Path(d.name) / "s.jsonl"
+        p.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        return p
+
+    def state(self, p, status="waiting"):
+        live = [{"session_id": "sid", "status": status}]
+        with mock.patch.object(common, "find_session_file", return_value=p), \
+                mock.patch.object(common, "live_sessions", return_value=live):
+            return common.session_state("sid")
+
+    def rows(self, filler):
+        u = lambda ts, c: {"type": "user", "timestamp": ts, "message": {"role": "user", "content": c}}
+        a = lambda ts, b: {"type": "assistant", "timestamp": ts, "message": {"role": "assistant", "content": b}}
+        return ([{"type": "ai-title", "aiTitle": "T"}, u("t0", "old"),
+                 a("t1", [{"type": "tool_use", "id": "orphan", "name": "Bash", "input": {"command": "x"}}])]
+                + [a("t2", [{"type": "text", "text": "pad" * 50}]) for _ in range(filler)]
+                + [u("t3", "latest"),
+                   a("t4", [{"type": "tool_use", "id": "q", "name": "Bash", "input": {"command": "ls"}}])])
+
+    def test_orphan_before_last_user_turn_is_not_pending(self):
+        s = self.state(self.write(self.rows(0)))
+        self.assertEqual(s["pending"]["summary"], "Bash: ls")
+        self.assertEqual(s["last_user_ts"], "t3")
+        self.assertTrue(s["prompt_up"])
+        self.assertFalse(self.state(self.write(self.rows(0)), "idle")["prompt_up"])
+
+    def test_reads_only_a_tail_window_and_grows_when_needed(self):
+        p = self.write(self.rows(400))          # ~60KB of filler after the old turn
+        from csm import scancache
+        with mock.patch.object(common, "_TAIL_START", 2048), \
+                mock.patch.object(scancache, "scan", return_value={"ai_title": "T"}):
+            s = self.state(p)
+        self.assertEqual(s["last_user_ts"], "t3")
+        self.assertEqual(s["title"], "T")       # outside the tail: from the scan cache
+        self.assertEqual(s["pending"]["tool"], "Bash")
+        # tail window is bounded: the opened bytes stay far below the file when the turn is near the end
+        reads = []
+        real = Path.open
+
+        def spy(self_, *a, **k):
+            fh = real(self_, *a, **k)
+            orig = fh.read
+            fh.read = lambda *x: (lambda d: (reads.append(len(d)), d)[1])(orig(*x))
+            return fh
+        with mock.patch.object(common, "_TAIL_START", 2048), mock.patch.object(Path, "open", spy), \
+                mock.patch.object(scancache, "scan", return_value={}):
+            self.state(p)
+        self.assertLess(reads[0], p.stat().st_size / 4)
+
+    def test_no_user_turn_reads_whole_file(self):
+        p = self.write([{"type": "assistant", "timestamp": "t", "message": {"role": "assistant",
+                         "content": [{"type": "text", "text": "hi"}]}}] * 3)
+        with mock.patch.object(common, "_TAIL_START", 16):
+            self.assertEqual(self.state(p, "idle")["last_assistant_text"], "hi")
 
 
 if __name__ == "__main__":

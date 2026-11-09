@@ -51,6 +51,22 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(pauses.count(0.15), 3)
         self.assertTrue(inbox.is_alive(d))
 
+    def test_pause_key_waits_in_order_without_typing(self):
+        d = inbox.inbox_dir(self.log, "tok")
+        inbox.post(d, {"type": "text", "text": "x"})
+        inbox.post(d, {"type": "keys", "keys": ["Down", "Pause", "Enter"]})
+        inbox.post(d, {"type": "text", "text": "y"})
+        events = []
+        inbox.pump(d, 1, lambda t: events.append(("w", t)),
+                   sleep=lambda s: events.append(("s", s)))
+        self.assertEqual([e for e in events if e[0] == "w"],
+                         [("w", "\x1b[200~x\x1b[201~"), ("w", "\r"), ("w", "\x1b[B"),
+                          ("w", "\r"), ("w", "\x1b[200~y\x1b[201~"), ("w", "\r")])
+        i = events.index(("w", "\x1b[B"))
+        self.assertEqual(events[i + 2], ("s", inbox.PAUSE))     # the pause sits between Down and Enter
+        self.assertEqual(events[i + 3], ("w", "\r"))
+        self.assertLessEqual(inbox.PAUSE, 1.0)
+
     def test_pump_holds_items_until_applied(self):
         d = inbox.inbox_dir(self.log, "tok")
         inbox.post(d, {"type": "text", "text": "later"})

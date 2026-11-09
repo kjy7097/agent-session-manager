@@ -6,6 +6,7 @@ claude. The launcher also writes alive.json each tick so the agent can tell a
 live launcher from a stale directory. Stdlib only; shared by both launchers.
 
 Item shapes:  {"type": "text", "text": str}   {"type": "keys", "keys": [str]}
+("Pause" among the keys waits PAUSE seconds instead of typing)
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ PASTE_END = "\x1b[201~"
 CHUNK = 1024
 TEXT_PAUSE = 0.5      # between the paste and Enter
 KEY_GAP = 0.15
+PAUSE = 0.6           # the "Pause" key: lets a menu redraw before the next key
 
 KEYS = {
     "Enter": "\r", "Esc": "\x1b", "Up": "\x1b[A", "Down": "\x1b[B",
@@ -93,7 +95,13 @@ def steps(item: dict) -> list[tuple[str, float]]:
         out[-1] = (out[-1][0], TEXT_PAUSE)
         return out + [("\r", 0.0)]
     if item.get("type") == "keys":
-        return [(KEYS[k], KEY_GAP) for k in item.get("keys") or [] if k in KEYS]
+        out = []
+        for k in item.get("keys") or []:
+            if k == "Pause":             # nothing typed, just wait (kept short:
+                out.append(("", PAUSE))  # the launcher loop is blocked meanwhile)
+            elif k in KEYS:
+                out.append((KEYS[k], KEY_GAP))
+        return out
     return []
 
 
@@ -105,7 +113,8 @@ def pump(dirp: Path, launcher_pid: int, write, sleep=time.sleep, apply: bool = T
         return
     for item in take(dirp):
         for text, pause in steps(item):
-            write(text)
+            if text:
+                write(text)
             if pause:
                 sleep(pause)
 

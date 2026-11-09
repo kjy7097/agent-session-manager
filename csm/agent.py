@@ -119,27 +119,77 @@ def _launch_timeout(resume_id: str) -> int:
 
 
 # Key sequences that answer Claude Code's menus, pinned against the real
-# Claude Code 2.1.319 on macOS (see tests/ notes in the Task 2 report):
+# Claude Code 2.1.319 on macOS (details in the Task 2 report):
 #  - AskUserQuestion, single select: the digit of the option picks it and
-#    submits at once. The free-text "Other" row is numbered after the last
-#    option; its digit opens a text field that takes typed text + Enter.
+#    moves on (submits, for a lone question). The free-text "Other" row is
+#    numbered after the last option; its digit opens a text field that takes
+#    typed text + Enter.
 #  - AskUserQuestion, multiSelect: each digit toggles that option; Tab moves
-#    to the review tab, where "1" is "Submit answers". The Other row is
+#    to the next tab (the next question, or the review tab). The Other row is
 #    different: its digit opens the text field, and typing + Enter leaves the
 #    row UNCHECKED and the field focused (Tab drops the text). Down leaves the
-#    field, Up comes back to the row, Enter checks it; then Down reaches the
-#    page's Submit row, Enter opens the review tab and "1" submits.
+#    field, Up comes back to the row, Enter checks it; Down reaches the page's
+#    Submit row and Enter moves to the next tab.
+#  - After the last question of a multi-question menu, or of a multiSelect,
+#    the review tab is up: "1" is "Submit answers".
 #  - Permission prompt: "1" is Yes. The "No" row moves (it is 3 or 4
 #    depending on the suggestions offered), so No is Esc, which declines.
-MENU_SUBMIT_DELAY = 1.6
+# "Pause" is an inbox key (inbox.PAUSE) that lets the menu redraw.
 MENU_KEYS = {
     "pick": lambda i: str(i + 1),
     "other": lambda n: str(n + 1),
-    "multi_submit": ["Tab", "1"],
-    "multi_submit_after_other": ["Down", "Up", "Enter", "Down", "Enter", "1"],
+    "multi_next": ["Tab"],
+    "multi_other_next": ["Pause", "Down", "Up", "Enter", "Down", "Enter"],
+    "review_submit": ["Pause", "1"],
     "perm_yes": ["1"],
     "perm_no": ["Esc"],
 }
+
+
+def menu_plan(pending: dict, answers: list) -> tuple[list | None, str | None]:
+    """Inbox items that answer `pending`, or (None, error). `answers` has one
+    {"picks": [int], "other": str} per question (one entry for a permission
+    prompt: picks[0] == 0 means yes, anything else no)."""
+    if not isinstance(answers, list) or not all(isinstance(a, dict) for a in answers):
+        return None, "bad_answers"
+    try:
+        norm = [([int(p) for p in a.get("picks") or []], str(a.get("other") or "").strip())
+                for a in answers]
+    except (TypeError, ValueError):
+        return None, "bad_picks"
+    if pending["kind"] == "permission":
+        if len(norm) != 1:
+            return None, "answer_count"
+        yes = bool(norm[0][0]) and norm[0][0][0] == 0
+        return [{"type": "keys", "keys": MENU_KEYS["perm_yes" if yes else "perm_no"]}], None
+    qs = pending["questions"]
+    if len(norm) != len(qs):
+        return None, "answer_count"
+    items: list = []
+    for qi, (q, (picks, other)) in enumerate(zip(qs, norm)):
+        n = len(q["options"])
+        if (not picks and not other) or any(p < 0 or p >= n or p + 1 > 9 for p in picks) \
+                or (other and n + 1 > 9) or (len(picks) > 1 and not q["multiSelect"]):
+            return None, "bad_picks"
+        if qi:
+            items.append({"type": "keys", "keys": ["Pause"]})
+        if q["multiSelect"]:
+            if picks:
+                items.append({"type": "keys", "keys": [MENU_KEYS["pick"](p) for p in dict.fromkeys(picks)]})
+            if other:
+                items.append({"type": "keys", "keys": [MENU_KEYS["other"](n), "Pause"]})
+                items.append({"type": "text", "text": other})
+                items.append({"type": "keys", "keys": MENU_KEYS["multi_other_next"]})
+            else:
+                items.append({"type": "keys", "keys": MENU_KEYS["multi_next"]})
+        elif other:
+            items.append({"type": "keys", "keys": [MENU_KEYS["other"](n), "Pause"]})
+            items.append({"type": "text", "text": other})
+        else:
+            items.append({"type": "keys", "keys": [MENU_KEYS["pick"](picks[0])]})
+    if len(qs) > 1 or qs[0]["multiSelect"]:
+        items.append({"type": "keys", "keys": MENU_KEYS["review_submit"]})
+    return items, None
 
 
 class Agent:
@@ -561,52 +611,22 @@ class Agent:
         st["talkable"] = self.talkable(session_id)[1] is not None
         return st
 
-    def answer(self, session_id: str, picks: list, other: str = "") -> dict:
-        """Answer the session's pending menu. `picks` are 0-based option
-        indexes (first pending question); for a permission prompt, 0 means
-        yes and anything else no."""
+    def answer(self, session_id: str, answers: list) -> dict:
+        """Answer the session's pending menu: `answers` is one
+        {"picks": [0-based option index], "other": str} per question, applied
+        as one key plan through the launcher inbox (in order, with pauses).
+        Refused unless a prompt is really up (status "waiting")."""
         _, d = self.talkable(session_id)
         if d is None:
             return {"ok": False, "error": "not_talkable"}
-        pending = common.session_state(session_id).get("pending")
-        if not pending:
+        st = common.session_state(session_id)
+        if not st.get("pending"):
             return {"ok": False, "error": "nothing_pending"}
-        try:
-            picks = [int(p) for p in picks or []]
-        except (TypeError, ValueError):
-            return {"ok": False, "error": "bad_picks"}
-        if pending["kind"] == "permission":
-            yes = bool(picks) and picks[0] == 0
-            items = [{"type": "keys", "keys": MENU_KEYS["perm_yes" if yes else "perm_no"]}]
-        else:
-            q = pending["questions"][0]
-            n = len(q["options"])
-            other = (other or "").strip()
-            if any(p < 0 or p >= n or p + 1 > 9 for p in picks) or n + 1 > 9 and other:
-                return {"ok": False, "error": "bad_picks"}
-            if not picks and not other:
-                return {"ok": False, "error": "bad_picks"}
-            items = []
-            if q["multiSelect"]:
-                keys = [MENU_KEYS["pick"](p) for p in dict.fromkeys(picks)]
-                if keys:
-                    items.append({"type": "keys", "keys": keys})
-                if other:
-                    items.append({"type": "keys", "keys": [MENU_KEYS["other"](n)]})
-                    items.append({"type": "text", "text": other})
-                submit = {"type": "keys", "keys": MENU_KEYS[
-                    "multi_submit_after_other" if other else "multi_submit"]}
-                if other:
-                    # keys right behind the typed text are lost to the text
-                    # field; sent a launcher tick later they land.
-                    threading.Timer(MENU_SUBMIT_DELAY, inbox.post, (d, submit)).start()
-                else:
-                    items.append(submit)
-            elif other:
-                items.append({"type": "keys", "keys": [MENU_KEYS["other"](n)]})
-                items.append({"type": "text", "text": other})
-            else:
-                items.append({"type": "keys", "keys": [MENU_KEYS["pick"](picks[0])]})
+        if not st.get("prompt_up"):
+            return {"ok": False, "error": "no_prompt"}
+        items, err = menu_plan(st["pending"], answers)
+        if err:
+            return {"ok": False, "error": err}
         for it in items:
             inbox.post(d, it)
         return {"ok": True}
@@ -867,8 +887,10 @@ def _make_handler(agent: Agent):
                 b = body or {}
                 if not b.get("sessionId"):
                     return self._send({"error": "sessionId required"}, 400)
-                return self._send(agent.answer(b["sessionId"], b.get("picks") or [],
-                                               str(b.get("other") or "")))
+                ans = b.get("answers")
+                if ans is None:   # shorthand for a single-question menu
+                    ans = [{"picks": b.get("picks") or [], "other": b.get("other") or ""}]
+                return self._send(agent.answer(b["sessionId"], ans))
             if u.path == "/stop":
                 if not body or not body.get("sessionId"):
                     return self._send({"error": "sessionId required"}, 400)
