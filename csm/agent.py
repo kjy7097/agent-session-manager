@@ -332,6 +332,9 @@ class Agent:
     def skills_apply(self, payload: dict) -> dict:
         return skills.write_skills(common.skills_dir(), payload)
 
+    def skills_remove(self, names: list) -> dict:
+        return skills.remove_skills(common.skills_dir(), names)
+
     def launch(self, body: dict) -> dict:
         cwd = os.path.realpath(os.path.expanduser(body["cwd"]))
         if not os.path.isdir(cwd):
@@ -723,6 +726,8 @@ def _make_handler(agent: Agent):
                 if not body or not body.get("cwd"):
                     return self._send({"error": "cwd required"}, 400)
                 return self._send(agent.delete_folder(body["cwd"]))
+            if u.path == "/skills/remove":
+                return self._send(agent.skills_remove((body or {}).get("names") or []))
             if u.path == "/skills/apply":
                 return self._send(agent.skills_apply((body or {}).get("skills") or {}))
             return self._send({"error": "not found"}, 404)

@@ -103,3 +103,28 @@ def write_skills(base: Path, payload: dict) -> dict:
             target.write_bytes(base64.b64decode(b64))
             written += 1
     return {"ok": True, "written": written, "names": names}
+
+
+def remove_skills(base: Path, names: list) -> dict:
+    """Move each named skill out of base into base/../skills-removed/<date>/.
+    Moved, not deleted, so a mistake is one folder move away from undone.
+    A symlinked skill moves as the link; its target is left alone."""
+    import shutil
+    import time
+    dest = base.parent / "skills-removed" / time.strftime("%Y-%m-%d")
+    moved = []
+    for name in names or []:
+        if not name or "/" in name or "\\" in name or name.startswith(".") or name == "synced":
+            continue
+        src = base / name
+        if not (src.exists() or src.is_symlink()):
+            continue
+        dest.mkdir(parents=True, exist_ok=True)
+        target = dest / name
+        n = 1
+        while target.exists() or target.is_symlink():
+            n += 1
+            target = dest / f"{name}.{n}"
+        shutil.move(str(src), str(target))
+        moved.append(name)
+    return {"ok": True, "moved": moved}

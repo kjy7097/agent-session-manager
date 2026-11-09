@@ -50,6 +50,21 @@ def sync(include_empty: bool = True) -> dict:
             print(f"[skillsync] skip {m['id']}: {e}", file=sys.stderr)
     online = [m for m in machines if m["id"] in lists]
     by_id = {m["id"]: m for m in online}
+    # Skills the user removed. Sync only ever adds, so without this a machine
+    # that still has one (often one that was off at the time) copies it
+    # back to all the others. Remove it there instead.
+    removed = set(cfg.get("skillsRemoved") or [])
+    for mid in by_id:
+        stale = sorted(removed & set(lists[mid]))
+        if not stale:
+            continue
+        try:
+            r = _req(by_id[mid], "skills/remove", "POST", {"names": stale})
+            print(f"[skillsync] removed on {mid}: {r.get('moved')}", file=sys.stderr)
+        except Exception as e:
+            print(f"[skillsync] remove on {mid} failed: {e}", file=sys.stderr)
+        for n in stale:
+            lists[mid].pop(n, None)
     names = set().union(*[set(lists[m["id"]]) for m in online]) if online else set()
 
     pushes, errors = 0, 0
