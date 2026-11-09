@@ -68,7 +68,10 @@ def sync(include_empty: bool = True) -> dict:
     names = set().union(*[set(lists[m["id"]]) for m in online]) if online else set()
 
     pushes, errors = 0, 0
-    for name in sorted(names):
+    # Skills that stay on each machine as installed, e.g. gstack, which
+    # carries 1.4GB of platform-specific binaries and breaks the transfer.
+    local = set(cfg.get("skillsNoSync") or [])
+    for name in sorted(names - local):
         owners = [mid for mid in by_id if name in lists[mid]]
         winner = max(owners, key=lambda mid: lists[mid][name]["mtime"])
         whash = lists[winner][name]["hash"]
