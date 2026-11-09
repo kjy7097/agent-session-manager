@@ -156,8 +156,10 @@ def main() -> int:
     log_dir = os.environ.get("CSM_LOG_DIR")
     ibox = inbox.inbox_dir(log_dir, token) if token and log_dir else None
 
+    pacer = inbox.Pacer(1.0)
+
     def pump_inbox():
-        if ibox is None:
+        if ibox is None or not pacer.due():
             return
         try:
             inbox.pump(ibox, os.getpid(), proc.write,

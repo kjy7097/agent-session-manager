@@ -108,3 +108,18 @@ def pump(dirp: Path, launcher_pid: int, write, sleep=time.sleep, apply: bool = T
             write(text)
             if pause:
                 sleep(pause)
+
+
+class Pacer:
+    """Lets the launcher loop call pump() at most once per `interval` even
+    though select() wakes on every chunk of PTY output."""
+
+    def __init__(self, interval: float = 1.0, clock=time.monotonic):
+        self.interval, self.clock, self.last = interval, clock, None
+
+    def due(self) -> bool:
+        now = self.clock()
+        if self.last is not None and now - self.last < self.interval:
+            return False
+        self.last = now
+        return True

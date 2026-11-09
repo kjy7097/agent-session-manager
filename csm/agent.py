@@ -439,7 +439,14 @@ class Agent:
                     rec = None
         if rec is None:
             return {"error": "unknown token"}, 404
-        if rec["state"] == "failed" or (rec["state"] == "ready" and rec.get("session_id")):
+        was_ready = rec["state"] == "ready"
+        if rec["state"] == "failed" or (was_ready and rec.get("session_id")):
+            return rec
+        # A ready record without session_id predates session_id recording. Only
+        # a launcher that is alive now (fresh heartbeat) is worth re-resolving;
+        # for a dead or older one, "newest bridged session in the folder" could
+        # be someone else's. And a ready record never turns failed.
+        if was_ready and not inbox.is_alive(inbox.inbox_dir(self.log_dir, token)):
             return rec
         # resolve. A plain resume keeps the session id, so wait for that exact
         # session to get its bridge; a new session or a fork has no id yet, so
@@ -481,12 +488,12 @@ class Agent:
                     json.dumps(rec), encoding="utf-8")
             except OSError:
                 pass
-        elif (dead := _launch_dead_end(token, self.log_dir / f"{token}.log")):
+        elif not was_ready and (dead := _launch_dead_end(token, self.log_dir / f"{token}.log")):
             with _lock:
                 if token in _launches:
                     _launches[token].update(state="failed", error=dead)
             rec.update(state="failed", error=dead)
-        elif time.time() - rec["started"] > rec.get("timeout", 45):
+        elif not was_ready and time.time() - rec["started"] > rec.get("timeout", 45):
             err = "timed out waiting for session (check auth / trust prompt)"
             with _lock:
                 if token in _launches:

@@ -128,6 +128,7 @@ def main() -> int:
     token = os.environ.get("CSM_LAUNCH_TOKEN")
     log_dir = os.environ.get("CSM_LOG_DIR")
     ibox = inbox.inbox_dir(log_dir, token) if token and log_dir else None
+    pacer = inbox.Pacer(1.0)   # select() wakes per output chunk; pump once a second
     while True:
         try:
             r, _, _ = select.select([fd], [], [], 1.0)
@@ -193,7 +194,7 @@ def main() -> int:
                 pass
             prompt_sent = True
         # items are typed only once the seed prompt has gone in
-        if ibox is not None:
+        if ibox is not None and pacer.due():
             try:
                 inbox.pump(ibox, os.getpid(), lambda t: os.write(fd, t.encode()),
                            apply=prompt_sent and (ready_at is not None
