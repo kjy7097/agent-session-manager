@@ -67,6 +67,23 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(events[i + 3], ("w", "\r"))
         self.assertLessEqual(inbox.PAUSE, 1.0)
 
+    def test_long_plan_keeps_launcher_alive(self):
+        d = inbox.inbox_dir(self.log, "tok")
+        for _ in range(30):                       # 30 * 0.6s of pauses = 18s > 10s limit
+            inbox.post(d, {"type": "keys", "keys": ["Pause"]})
+        now = [1000.0]
+        alive = []
+
+        def sleep(s):
+            now[0] += s
+            alive.append(inbox.is_alive(d))
+
+        with mock.patch.object(inbox.time, "time", lambda: now[0]), \
+                mock.patch.object(inbox.time, "monotonic", lambda: now[0]):
+            inbox.pump(d, 1, lambda t: None, sleep=sleep)
+        self.assertGreater(now[0] - 1000.0, 10.0)
+        self.assertTrue(alive and all(alive))
+
     def test_pump_holds_items_until_applied(self):
         d = inbox.inbox_dir(self.log, "tok")
         inbox.post(d, {"type": "text", "text": "later"})

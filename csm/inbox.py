@@ -22,6 +22,7 @@ PASTE_END = "\x1b[201~"
 CHUNK = 1024
 TEXT_PAUSE = 0.5      # between the paste and Enter
 KEY_GAP = 0.15
+HEARTBEAT_EVERY = 1.0  # refresh alive.json at least this often inside a long pump
 PAUSE = 0.6           # the "Pause" key: lets a menu redraw before the next key
 
 KEYS = {
@@ -111,12 +112,17 @@ def pump(dirp: Path, launcher_pid: int, write, sleep=time.sleep, apply: bool = T
     heartbeat(dirp, launcher_pid)
     if not apply:
         return
+    last = time.monotonic()
     for item in take(dirp):
         for text, pause in steps(item):
             if text:
                 write(text)
             if pause:
                 sleep(pause)
+            if time.monotonic() - last >= HEARTBEAT_EVERY:
+                # a long plan must not make the launcher look dead (is_alive)
+                heartbeat(dirp, launcher_pid)
+                last = time.monotonic()
 
 
 class Pacer:
