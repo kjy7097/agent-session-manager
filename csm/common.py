@@ -804,3 +804,61 @@ def _rmtree(path: Path, removed: list):
         removed.append(str(path))
     except OSError:
         pass
+
+
+# ---- presence: how long since the user touched this machine --------------
+
+def _parse_quser_idle(tok: str) -> int | None:
+    """`query user` idle column -> seconds. "none"/"." mean under a minute;
+    otherwise "M", "H:MM" or "D+H:MM"."""
+    tok = tok.strip()
+    if tok in ("none", ".", "없음"):
+        return 0
+    days = 0
+    if "+" in tok:
+        d, tok = tok.split("+", 1)
+        if not d.isdigit():
+            return None
+        days = int(d)
+    if ":" in tok:
+        h, m = tok.split(":", 1)
+        if not (h.isdigit() and m.isdigit()):
+            return None
+        return ((days * 24 + int(h)) * 60 + int(m)) * 60
+    return (days * 1440 + int(tok)) * 60 if tok.isdigit() else None
+
+
+def user_idle_seconds() -> int | None:
+    """Seconds since the last keyboard/mouse input on this machine's desktop,
+    or None when it cannot be read (no GUI, nobody logged in)."""
+    import subprocess
+    try:
+        if os.name == "nt":
+            # The agent may not run in the interactive session, so GetLastInputInfo
+            # would read the wrong desktop. `query user` reports every session's
+            # idle time (minute resolution) whichever session asks.
+            out = subprocess.run(["query", "user"], capture_output=True, timeout=10,
+                                 creationflags=0x08000000).stdout.decode("mbcs", "replace")
+            best = None
+            for line in out.splitlines()[1:]:
+                toks = line.replace(">", " ").split()
+                # USERNAME [SESSIONNAME] ID STATE IDLE LOGON...; a disconnected
+                # session has no SESSIONNAME, so find the numeric ID column.
+                i = next((k for k, t in enumerate(toks[1:4], 1) if t.isdigit()), None)
+                if i is None or len(toks) < i + 3:
+                    continue
+                if toks[i + 1].lower() not in ("active", "활성"):
+                    continue
+                s = _parse_quser_idle(toks[i + 2])
+                if s is not None and (best is None or s < best):
+                    best = s
+            return best
+        if os.uname().sysname == "Darwin":
+            out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"],
+                                 capture_output=True, text=True, timeout=10).stdout
+            for line in out.splitlines():
+                if '"HIDIdleTime"' in line:
+                    return int(line.rsplit("=", 1)[1].strip()) // 1_000_000_000
+    except Exception:
+        pass
+    return None

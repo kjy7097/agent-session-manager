@@ -241,6 +241,8 @@ def _make_handler(cfg: dict):
                 return self._json(job if job else {"error": "unknown move"}, 200 if job else 404)
             if u.path == "/api/updates":
                 return self._json({"machines": updater.status})
+            if u.path == "/api/presence":
+                return self._json(self._presence())
             if u.path.startswith("/api/m/"):
                 return self._proxy("GET")
             return self._json({"error": "not found"}, 404)
@@ -278,6 +280,32 @@ def _make_handler(cfg: dict):
             if p.startswith("/api/m/"):
                 return self._proxy("POST")
             return self._json({"error": "not found"}, 404)
+
+        def _presence(self):
+            """Which machine the user is sitting at: the one with the most recent
+            keyboard/mouse input. Sessions on any machine use this to open browser
+            tabs where the user is, not where the session runs."""
+            from concurrent.futures import ThreadPoolExecutor
+            machines = [m for m in refresh() if m.get("baseUrl")]
+
+            def idle(m):
+                try:
+                    return _agent_json(registry, m["id"], "GET", "idle", timeout=6).get("idleSeconds")
+                except Exception:
+                    return None
+
+            with ThreadPoolExecutor(max(1, len(machines))) as ex:
+                idles = list(ex.map(idle, machines))
+            rows = sorted(({"id": m["id"], "name": m.get("name") or m["id"], "idleSeconds": s}
+                           for m, s in zip(machines, idles)),
+                          key=lambda r: (r["idleSeconds"] is None, r["idleSeconds"] or 0))
+            here = rows[0] if rows and rows[0]["idleSeconds"] is not None else None
+            # Claude in Chrome extension device per machine, set in csm.config.json
+            devices = load_config().get("chromeDevices") or {}
+            return {"machine": here and here["id"],
+                    "idleSeconds": here and here["idleSeconds"],
+                    "chromeDevice": here and devices.get(here["id"]),
+                    "machines": rows}
 
         def _read_body(self):
             n = int(self.headers.get("Content-Length", 0) or 0)

@@ -576,6 +576,8 @@ def _make_handler(agent: Agent):
             q = parse_qs(u.query)
             if u.path == "/health":
                 return self._send(agent.health())
+            if u.path == "/idle":
+                return self._send({"idleSeconds": common.user_idle_seconds()})
             # ?codex=0 skips Codex entirely. Listing it means reading every
             # rollout on the machine — 518 files / 3.9GB here, mostly one-shot
             # `codex exec` calls — on every folder click.
