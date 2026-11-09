@@ -828,15 +828,44 @@ def _parse_quser_idle(tok: str) -> int | None:
     return (days * 1440 + int(tok)) * 60 if tok.isdigit() else None
 
 
+def _win_last_input_idle() -> int | None:
+    """Seconds since the last input on this process's desktop (Windows), or None
+    when this process has no interactive desktop (session 0)."""
+    import ctypes
+    from ctypes import wintypes
+    try:
+        sid = wintypes.DWORD()
+        if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sid)) or sid.value == 0:
+            return None
+
+        class LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+        li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)):
+            return None
+        now = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        return ((now - li.dwTime) & 0xFFFFFFFF) // 1000
+    except Exception:
+        return None
+
+
 def user_idle_seconds() -> int | None:
     """Seconds since the last keyboard/mouse input on this machine's desktop,
     or None when it cannot be read (no GUI, nobody logged in)."""
     import subprocess
     try:
         if os.name == "nt":
-            # The agent may not run in the interactive session, so GetLastInputInfo
-            # would read the wrong desktop. `query user` reports every session's
-            # idle time (minute resolution) whichever session asks.
+            # When the agent runs inside the user's desktop session (the normal
+            # case: it starts at logon), GetLastInputInfo gives the real time since
+            # the last keyboard/mouse input. `query user` cannot be trusted for the
+            # console session: it always reports "none" (0), so every Windows
+            # machine that is switched on looked as if someone had just used it.
+            s = _win_last_input_idle()
+            if s is not None:
+                return s
+            # Fallback for an agent outside the desktop session (session 0):
+            # `query user` (minute resolution). Only trust it for remote sessions.
             out = subprocess.run(["query", "user"], capture_output=True, timeout=10,
                                  creationflags=0x08000000).stdout.decode("mbcs", "replace")
             best = None
@@ -849,6 +878,8 @@ def user_idle_seconds() -> int | None:
                     continue
                 if toks[i + 1].lower() not in ("active", "활성"):
                     continue
+                if toks[1].lower() == "console":
+                    continue  # console idle is always "none"; see above
                 s = _parse_quser_idle(toks[i + 2])
                 if s is not None and (best is None or s < best):
                     best = s
