@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import __version__, accounts, codex, common, move, rbrowser, skills, updater
+from . import __version__, accounts, codex, common, inbox, move, rbrowser, skills, updater
 from .config import load_config
 
 HERE = Path(__file__).resolve().parent
@@ -388,7 +388,9 @@ class Agent:
         while tail and not tail[-1]:
             tail.pop()
         argv += tail
-        kw = dict(stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT, close_fds=True)
+        kw = dict(stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT, close_fds=True,
+                  # lets the launcher find its inbox (inbox.py)
+                  env=dict(os.environ, CSM_LAUNCH_TOKEN=token, CSM_LOG_DIR=str(self.log_dir)))
         if IS_WIN:
             # detach so the session outlives the agent/SSH session
             kw["creationflags"] = (
@@ -437,7 +439,7 @@ class Agent:
                     rec = None
         if rec is None:
             return {"error": "unknown token"}, 404
-        if rec["state"] in ("ready", "failed"):
+        if rec["state"] == "failed" or (rec["state"] == "ready" and rec.get("session_id")):
             return rec
         # resolve. A plain resume keeps the session id, so wait for that exact
         # session to get its bridge; a new session or a fork has no id yet, so
@@ -466,10 +468,19 @@ class Agent:
                 common.set_session_name(best["session_id"], rec["user_name"])
             # claude keeps no record of which of our accounts started it
             common.set_session_account(best["session_id"], rec.get("account") or "")
+            lpid = _procs[token].pid if token in _procs else rec.get("launcher_pid")
+            upd = {"state": "ready", "url": url, "session_id": best["session_id"]}
+            if lpid:
+                upd["launcher_pid"] = lpid
             with _lock:
                 if token in _launches:
-                    _launches[token].update(state="ready", url=url)
-            rec.update(state="ready", url=url)
+                    _launches[token].update(upd)
+            rec.update(upd)
+            try:   # persist: talkable() and a restarted agent read it back
+                (self.log_dir / f"{token}.launch.json").write_text(
+                    json.dumps(rec), encoding="utf-8")
+            except OSError:
+                pass
         elif (dead := _launch_dead_end(token, self.log_dir / f"{token}.log")):
             with _lock:
                 if token in _launches:
@@ -482,6 +493,37 @@ class Agent:
                     _launches[token].update(state="failed", error=err)
             rec.update(state="failed", error=err)
         return rec
+
+    def talkable(self, session_id: str) -> tuple[str | None, Path | None]:
+        """Token and inbox dir of a live launcher that owns `session_id`."""
+        if not session_id:
+            return None, None
+        for f in self.log_dir.glob("*.launch.json"):
+            token = f.name[: -len(".launch.json")]
+            try:
+                rec = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if rec.get("state") == "ready" and not rec.get("session_id"):
+                try:   # ready before session_id was recorded: resolve it now
+                    rec = self.launch_status(token)
+                except Exception:
+                    continue
+                if isinstance(rec, tuple):
+                    continue
+            if rec.get("session_id") != session_id:
+                continue
+            d = inbox.inbox_dir(self.log_dir, token)
+            if inbox.is_alive(d):
+                return token, d
+        return None, None
+
+    def say(self, session_id: str, item: dict) -> dict:
+        _, d = self.talkable(session_id)
+        if d is None:
+            return {"ok": False, "error": "not_talkable"}
+        inbox.post(d, item)
+        return {"ok": True}
 
     def manager_open(self, cwd: str, fresh: bool = False) -> dict:
         """Open (or continue) the single persistent orchestration-manager session
@@ -718,6 +760,18 @@ def _make_handler(agent: Agent):
                 if what == "act":
                     return self._send(rbrowser.act(b.get("target") or "", b))
                 return self._send({"error": "not found"}, 404)
+            if u.path in ("/session/say", "/session/keys"):
+                b = body or {}
+                if u.path == "/session/say":
+                    item = {"type": "text", "text": str(b.get("text") or "")}
+                    if not item["text"]:
+                        return self._send({"error": "text required"}, 400)
+                else:
+                    keys = b.get("keys")
+                    if not isinstance(keys, list) or not keys:
+                        return self._send({"error": "keys required"}, 400)
+                    item = {"type": "keys", "keys": [str(k) for k in keys]}
+                return self._send(agent.say(b.get("sessionId") or "", item))
             if u.path == "/stop":
                 if not body or not body.get("sessionId"):
                     return self._send({"error": "sessionId required"}, 400)

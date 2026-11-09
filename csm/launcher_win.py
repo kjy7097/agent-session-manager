@@ -16,6 +16,9 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import inbox  # noqa: E402  (run as a script, so not a package import)
+
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 # The picker's highlight marker: plain ">" on a Windows console, ❯ elsewhere.
@@ -148,11 +151,25 @@ def main() -> int:
             if ready_at[0] is None and ("remotecontrol" in norm or "claude.ai/code" in norm):
                 ready_at[0] = time.time()
 
+    start = time.time()
+    token = os.environ.get("CSM_LAUNCH_TOKEN")
+    log_dir = os.environ.get("CSM_LOG_DIR")
+    ibox = inbox.inbox_dir(log_dir, token) if token and log_dir else None
+
+    def pump_inbox():
+        if ibox is None:
+            return
+        try:
+            inbox.pump(ibox, os.getpid(), proc.write,
+                       apply=prompt_sent[0] and (ready_at[0] is not None
+                                                 or time.time() - start > 8))
+        except Exception:
+            pass
+
     t = threading.Thread(target=drain, daemon=True)
     t.start()
 
     # inject the prompt once the session is ready (interactive, no claude -p)
-    start = time.time()
     while not prompt_sent[0]:
         # fallback: assume ready ~8s after start if no READY marker was seen
         if ready_at[0] is None and time.time() - start > 8:
@@ -173,6 +190,7 @@ def main() -> int:
 
     # keep the ConPTY open for the lifetime of the session
     while proc.isalive():
+        pump_inbox()
         time.sleep(1.0)
     return 0
 
