@@ -1,0 +1,7 @@
+{"type": "ai-title", "aiTitle": "Fruit chat"}
+{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "user", "content": "real question"}}
+{"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "ls"}}]}}
+{"type": "user", "timestamp": "2026-01-01T00:00:02Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}}
+{"type": "user", "timestamp": "2026-01-01T00:00:03Z", "message": {"role": "user", "content": "<system-reminder>x</system-reminder>"}, "isMeta": true}
+{"type": "user", "timestamp": "2026-01-01T00:00:03.500Z", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
+{"type": "assistant", "timestamp": "2026-01-01T00:00:04Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}}

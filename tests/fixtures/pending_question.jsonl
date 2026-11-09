@@ -1,0 +1,3 @@
+{"type": "ai-title", "aiTitle": "Fruit chat"}
+{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "user", "content": "ask me"}}
+{"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "sure"}, {"type": "tool_use", "id": "q1", "name": "AskUserQuestion", "input": {"questions": [{"question": "사과 or 배?", "header": "과일", "multiSelect": false, "options": [{"label": "사과", "description": "red"}, {"label": "배", "description": "pear"}]}]}}]}}

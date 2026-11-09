@@ -118,6 +118,30 @@ def _launch_timeout(resume_id: str) -> int:
     return int(min(300, 45 + mb / 4))
 
 
+# Key sequences that answer Claude Code's menus, pinned against the real
+# Claude Code 2.1.319 on macOS (see tests/ notes in the Task 2 report):
+#  - AskUserQuestion, single select: the digit of the option picks it and
+#    submits at once. The free-text "Other" row is numbered after the last
+#    option; its digit opens a text field that takes typed text + Enter.
+#  - AskUserQuestion, multiSelect: each digit toggles that option; Tab moves
+#    to the review tab, where "1" is "Submit answers". The Other row is
+#    different: its digit opens the text field, and typing + Enter leaves the
+#    row UNCHECKED and the field focused (Tab drops the text). Down leaves the
+#    field, Up comes back to the row, Enter checks it; then Down reaches the
+#    page's Submit row, Enter opens the review tab and "1" submits.
+#  - Permission prompt: "1" is Yes. The "No" row moves (it is 3 or 4
+#    depending on the suggestions offered), so No is Esc, which declines.
+MENU_SUBMIT_DELAY = 1.6
+MENU_KEYS = {
+    "pick": lambda i: str(i + 1),
+    "other": lambda n: str(n + 1),
+    "multi_submit": ["Tab", "1"],
+    "multi_submit_after_other": ["Down", "Up", "Enter", "Down", "Enter", "1"],
+    "perm_yes": ["1"],
+    "perm_no": ["Esc"],
+}
+
+
 class Agent:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -532,6 +556,61 @@ class Agent:
         inbox.post(d, item)
         return {"ok": True}
 
+    def session_state(self, session_id: str) -> dict:
+        st = common.session_state(session_id)
+        st["talkable"] = self.talkable(session_id)[1] is not None
+        return st
+
+    def answer(self, session_id: str, picks: list, other: str = "") -> dict:
+        """Answer the session's pending menu. `picks` are 0-based option
+        indexes (first pending question); for a permission prompt, 0 means
+        yes and anything else no."""
+        _, d = self.talkable(session_id)
+        if d is None:
+            return {"ok": False, "error": "not_talkable"}
+        pending = common.session_state(session_id).get("pending")
+        if not pending:
+            return {"ok": False, "error": "nothing_pending"}
+        try:
+            picks = [int(p) for p in picks or []]
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "bad_picks"}
+        if pending["kind"] == "permission":
+            yes = bool(picks) and picks[0] == 0
+            items = [{"type": "keys", "keys": MENU_KEYS["perm_yes" if yes else "perm_no"]}]
+        else:
+            q = pending["questions"][0]
+            n = len(q["options"])
+            other = (other or "").strip()
+            if any(p < 0 or p >= n or p + 1 > 9 for p in picks) or n + 1 > 9 and other:
+                return {"ok": False, "error": "bad_picks"}
+            if not picks and not other:
+                return {"ok": False, "error": "bad_picks"}
+            items = []
+            if q["multiSelect"]:
+                keys = [MENU_KEYS["pick"](p) for p in dict.fromkeys(picks)]
+                if keys:
+                    items.append({"type": "keys", "keys": keys})
+                if other:
+                    items.append({"type": "keys", "keys": [MENU_KEYS["other"](n)]})
+                    items.append({"type": "text", "text": other})
+                submit = {"type": "keys", "keys": MENU_KEYS[
+                    "multi_submit_after_other" if other else "multi_submit"]}
+                if other:
+                    # keys right behind the typed text are lost to the text
+                    # field; sent a launcher tick later they land.
+                    threading.Timer(MENU_SUBMIT_DELAY, inbox.post, (d, submit)).start()
+                else:
+                    items.append(submit)
+            elif other:
+                items.append({"type": "keys", "keys": [MENU_KEYS["other"](n)]})
+                items.append({"type": "text", "text": other})
+            else:
+                items.append({"type": "keys", "keys": [MENU_KEYS["pick"](picks[0])]})
+        for it in items:
+            inbox.post(d, it)
+        return {"ok": True}
+
     def manager_open(self, cwd: str, fresh: bool = False) -> dict:
         """Open (or continue) the single persistent orchestration-manager session
         in `cwd`, returning its claude.ai/code URL. Reuses a live one, else
@@ -690,6 +769,11 @@ def _make_handler(agent: Agent):
             if u.path == "/session/info":
                 return self._send(move.info((q.get("sessionId") or [""])[0],
                                             (q.get("cwd") or [""])[0]))
+            if u.path == "/session/state":
+                sid = (q.get("sessionId") or [""])[0]
+                if not sid:
+                    return self._send({"error": "sessionId required"}, 400)
+                return self._send(agent.session_state(sid))
             if u.path == "/session/export":
                 return self._export((q.get("sessionId") or [""])[0])
             if u.path == "/accounts":
@@ -779,6 +863,12 @@ def _make_handler(agent: Agent):
                         return self._send({"error": "keys required"}, 400)
                     item = {"type": "keys", "keys": [str(k) for k in keys]}
                 return self._send(agent.say(b.get("sessionId") or "", item))
+            if u.path == "/session/answer":
+                b = body or {}
+                if not b.get("sessionId"):
+                    return self._send({"error": "sessionId required"}, 400)
+                return self._send(agent.answer(b["sessionId"], b.get("picks") or [],
+                                               str(b.get("other") or "")))
             if u.path == "/stop":
                 if not body or not body.get("sessionId"):
                     return self._send({"error": "sessionId required"}, 400)

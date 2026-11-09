@@ -1,0 +1,4 @@
+{"type": "ai-title", "aiTitle": "Fruit chat"}
+{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "user", "content": "hi"}}
+{"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "first"}]}}
+{"type": "assistant", "timestamp": "2026-01-01T00:00:02Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "final answer"}]}}

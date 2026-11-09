@@ -238,6 +238,95 @@ def session_preview(session_id: str, limit: int = 40) -> dict:
     }
 
 
+def session_state(session_id: str) -> dict:
+    """Where a session's turn stands, for a voice front end: status, the
+    final assistant text, and any menu it is waiting on (see Agent.say)."""
+    status = "offline"
+    for x in live_sessions():
+        if x.get("session_id") == session_id:
+            status = x.get("status") or "unknown"
+            break
+    out = {"status": status, "title": "", "last_user_ts": None,
+           "last_assistant_text": "", "turn_done": False, "pending": None,
+           "talkable": False}
+    f = find_session_file(session_id)
+    if f is None:
+        return out
+    title = None
+    last_user_ts = None
+    last_text = ""
+    last_kind = None            # "text" if the final message entry ends in text
+    open_uses: dict[str, dict] = {}
+    try:
+        with f.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                t = obj.get("type")
+                if t == "ai-title":
+                    title = obj.get("aiTitle") or title
+                    continue
+                if t not in ("user", "assistant"):
+                    continue
+                content = (obj.get("message") or {}).get("content")
+                blocks = content if isinstance(content, list) else []
+                for b in blocks:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "tool_use" and b.get("id"):
+                        open_uses[b["id"]] = b
+                    elif b.get("type") == "tool_result":
+                        open_uses.pop(b.get("tool_use_id"), None)
+                if t == "user":
+                    if obj.get("isMeta"):
+                        continue
+                    txt = _text(content).strip()
+                    if not txt or txt.startswith(("<", "[Request interrupted")):
+                        continue        # tool results, hook/command envelopes, Esc marker
+                    last_user_ts = obj.get("timestamp")
+                    last_text = ""
+                    last_kind = "other"
+                else:
+                    txt = _text(content).strip()
+                    if txt:
+                        last_text = txt
+                    last = blocks[-1] if blocks and isinstance(blocks[-1], dict) else {}
+                    last_kind = "text" if last.get("type") == "text" and txt else "other"
+    except OSError:
+        return out
+    out["title"] = title or ""
+    out["last_user_ts"] = last_user_ts
+    out["last_assistant_text"] = last_text
+    out["turn_done"] = status != "busy" and last_kind == "text" and not open_uses
+    pending = None
+    for b in open_uses.values():       # insertion order: the newest open wins
+        inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+        if b.get("name") == "AskUserQuestion":
+            qs = []
+            for q in inp.get("questions") or []:
+                if isinstance(q, dict):
+                    qs.append({"question": str(q.get("question") or ""),
+                               "multiSelect": bool(q.get("multiSelect")),
+                               "options": [str(o.get("label") if isinstance(o, dict) else o)
+                                           for o in q.get("options") or []]})
+            if qs:
+                pending = {"kind": "question", "questions": qs}
+        elif status != "busy":
+            detail = inp.get("command") or inp.get("file_path") or inp.get("path") or ""
+            if not detail:
+                detail = next((v for v in inp.values() if isinstance(v, str)), "")
+            name = str(b.get("name") or "")
+            pending = {"kind": "permission", "tool": name,
+                       "summary": f"{name}: {str(detail)[:80]}" if detail else name}
+    out["pending"] = pending
+    return out
+
+
 def _epoch(iso: str) -> float:
     """Parse an ISO-8601 timestamp to epoch seconds; 0 on failure."""
     try:
