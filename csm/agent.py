@@ -620,6 +620,22 @@ class Agent:
         inbox.post(d, item)
         return {"ok": True}
 
+    def dismiss(self, session_id: str) -> dict:
+        """Close a plain dialog (waitingFor "dialog open": an offer or a notice
+        such as the idle-cache quota warning) with Esc (/session/dismiss).
+        Refused for permission prompts and questions: those need answer()."""
+        _, d = self.talkable(session_id)
+        if d is None:
+            return {"ok": False, "error": "not_talkable"}
+        for x in common.live_sessions():
+            if x.get("session_id") == session_id:
+                if ((x.get("status") or "") in common.PROMPT_STATUSES
+                        and x.get("waiting_for") == common.DIALOG):
+                    inbox.post(d, {"type": "keys", "keys": ["Esc"]})
+                    return {"ok": True}
+                break
+        return {"ok": False, "error": "not_a_dialog"}
+
     def session_state(self, session_id: str) -> dict:
         st = common.session_state(session_id)
         st["talkable"] = self.talkable(session_id)[1] is not None
@@ -897,6 +913,11 @@ def _make_handler(agent: Agent):
                         return self._send({"error": "keys required"}, 400)
                     item = {"type": "keys", "keys": [str(k) for k in keys]}
                 return self._send(agent.say(b.get("sessionId") or "", item))
+            if u.path == "/session/dismiss":
+                b = body or {}
+                if not b.get("sessionId"):
+                    return self._send({"error": "sessionId required"}, 400)
+                return self._send(agent.dismiss(b["sessionId"]))
             if u.path == "/session/answer":
                 b = body or {}
                 if not b.get("sessionId"):

@@ -7,8 +7,8 @@ from csm import common
 FX = Path(__file__).parent / "fixtures"
 
 
-def state(name, status="idle"):
-    live = [{"session_id": "sid", "status": status}] if status else []
+def state(name, status="idle", waiting_for=None):
+    live = [{"session_id": "sid", "status": status, "waiting_for": waiting_for}] if status else []
     with mock.patch.object(common, "find_session_file", return_value=FX / f"{name}.jsonl"), \
             mock.patch.object(common, "live_sessions", return_value=live):
         return common.session_state("sid")
@@ -24,6 +24,15 @@ class SessionStateTest(unittest.TestCase):
         self.assertEqual(s["status"], "idle")
         self.assertIsNone(s["pending"])
         self.assertFalse(state("turn_done", "busy")["turn_done"])
+
+    def test_dialog_is_a_prompt_that_is_not_a_question(self):
+        s = state("turn_done", "waiting", "dialog open")
+        self.assertTrue(s["prompt_up"])
+        self.assertTrue(s["dialog"])
+        self.assertEqual(s["waiting_for"], "dialog open")
+        for wf in ("permission prompt", "input needed", None):
+            self.assertFalse(state("turn_done", "waiting", wf)["dialog"])
+        self.assertFalse(state("turn_done", "idle", "dialog open")["dialog"])
 
     def test_offline_status(self):
         self.assertEqual(state("turn_done", None)["status"], "offline")
@@ -137,6 +146,25 @@ class AnswerTest(unittest.TestCase):
 
 
 class SayTest(unittest.TestCase):
+    def run_dismiss(self, status, waiting_for, talkable=True):
+        from csm import agent as agent_mod
+        ag = agent_mod.Agent.__new__(agent_mod.Agent)
+        ag.talkable = lambda sid: ("tok", Path("/x")) if talkable else (None, None)
+        posted = []
+        live = [{"session_id": "sid", "status": status, "waiting_for": waiting_for}]
+        with mock.patch.object(common, "live_sessions", return_value=live), \
+                mock.patch.object(agent_mod.inbox, "post", lambda d, it: posted.append(it)):
+            return ag.dismiss("sid"), posted
+
+    def test_dismiss_closes_only_a_plain_dialog(self):
+        self.assertEqual(self.run_dismiss("waiting", "dialog open"),
+                         ({"ok": True}, [{"type": "keys", "keys": ["Esc"]}]))
+        for st, wf in (("waiting", "permission prompt"), ("waiting", "input needed"),
+                       ("idle", None), ("busy", None)):
+            self.assertEqual(self.run_dismiss(st, wf), ({"ok": False, "error": "not_a_dialog"}, []))
+        self.assertEqual(self.run_dismiss("waiting", "dialog open", talkable=False)[0],
+                         {"ok": False, "error": "not_talkable"})
+
     def run_say(self, status, talkable=True, item=None):
         from csm import agent as agent_mod
         ag = agent_mod.Agent.__new__(agent_mod.Agent)

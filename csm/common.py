@@ -238,6 +238,9 @@ def session_preview(session_id: str, limit: int = 40) -> dict:
     }
 
 
+DIALOG = "dialog open"           # waitingFor of a plain dialog (an offer, a notice,
+                                 # the idle-cache quota warning): not a question,
+                                 # Esc closes it
 PROMPT_STATUSES = ("waiting",)   # pid-file status while a permission prompt or
                                  # AskUserQuestion menu is up (waitingFor is
                                  # "permission prompt" / "input needed")
@@ -302,15 +305,20 @@ def session_state(session_id: str) -> dict:
       tool_uses after the last real user turn (an orphan from a crashed turn
       never counts): {"kind":"question","questions":[...]} or
       {"kind":"permission","tool","summary"}.
+    dialog: the prompt is a plain dialog (waitingFor "dialog open"), not a
+      permission prompt or a question: typed text never reaches the input.
     talkable is filled in by the agent (it knows the launchers)."""
-    status = "offline"
+    status, waiting_for = "offline", None
     for x in live_sessions():
         if x.get("session_id") == session_id:
             status = x.get("status") or "unknown"
+            waiting_for = x.get("waiting_for")
             break
+    up = status in PROMPT_STATUSES
     out = {"status": status, "title": "", "last_user_ts": None,
            "last_assistant_text": "", "turn_done": False, "pending": None,
-           "prompt_up": status in PROMPT_STATUSES, "talkable": False}
+           "prompt_up": up, "waiting_for": waiting_for if up else None,
+           "dialog": up and waiting_for == DIALOG, "talkable": False}
     f = find_session_file(session_id)
     if f is None:
         return out
@@ -795,6 +803,7 @@ def live_sessions() -> list[dict]:
             "session_id": obj.get("sessionId"),
             "cwd": obj.get("cwd"),
             "status": obj.get("status"),
+            "waiting_for": obj.get("waitingFor"),
             "bridge_session_id": obj.get("bridgeSessionId"),
             "started_at": obj.get("startedAt", 0),
             "updated_at": obj.get("updatedAt", 0),
