@@ -193,8 +193,11 @@ class Tracker:
     """Turns successive agent lists into status-change events.
 
     herdr reads state off the screen, so one poll can catch a status that is
-    gone by the next. A change counts once the new status has been seen
-    CONFIRM_POLLS polls in a row; `since` is when it was first seen."""
+    gone by the next. Becoming blocked counts once it has been seen
+    CONFIRM_POLLS polls in a row, so a passing frame does not notify anyone;
+    any other change counts at once, so answering one prompt and getting the
+    next a few seconds later is two waits, not one. `since` is when the
+    status was first seen."""
 
     def __init__(self):
         self.panes: dict[tuple, dict] = {}
@@ -224,7 +227,7 @@ class Tracker:
                 if cur != st["cand"]:
                     st["cand"], st["cand_since"], st["n"] = cur, now, 0
                 st["n"] += 1
-                if st["n"] >= CONFIRM_POLLS:
+                if st["n"] >= (CONFIRM_POLLS if cur == "blocked" else 1):
                     old, st["status"], st["since"] = st["status"], cur, st["cand_since"]
                     st["cand"], st["n"] = None, 0
                     self._emit(r, old, cur, st["since"])

@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import common
-from .herdr import Tracker
+from .herdr import CONFIRM_POLLS, Tracker
 
 POLL = 5
 BOOT = secrets.token_hex(4)   # a new value tells the caller this agent restarted
@@ -55,17 +55,31 @@ def rows(herdr_agents: list[dict], live: list[dict]) -> list[dict]:
 
 
 class Waits:
+    """Events made while the agent is still taking stock (until herdr has
+    answered once and a blocked status could have been confirmed) describe
+    prompts that were open before this agent started. They are marked
+    `baseline`, so a restart does not notify about them again."""
+
     def __init__(self, herdr_watcher):
         self.herdr = herdr_watcher
         self.tracker = Tracker()
         self.lock = threading.Lock()
         self.current: list[dict] = []
+        self.ready_polls = 0
 
     def poll(self, now: float | None = None):
         now = time.time() if now is None else now
-        cur = rows(self.herdr.status()["agents"], common.live_sessions())
+        st = self.herdr.status()
+        cur = rows(st["agents"], common.live_sessions())
         with self.lock:
+            first = self.tracker.seq
             self.tracker.observe(cur, now)
+            if self.ready_polls < CONFIRM_POLLS:
+                for e in self.tracker.events:
+                    if e["seq"] > first:
+                        e["baseline"] = True
+                if st.get("checked_at") or not st.get("enabled", True):
+                    self.ready_polls += 1
             self.current = cur
 
     def feed(self, since: int = 0) -> dict:

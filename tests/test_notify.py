@@ -40,7 +40,7 @@ class RowsTest(unittest.TestCase):
 class FeedTest(unittest.TestCase):
     def test_feed_reports_confirmed_blocks(self):
         herdr_w = mock.Mock()
-        herdr_w.status.return_value = {"agents": []}
+        herdr_w.status.return_value = {"agents": [], "checked_at": 1}
         w = waits.Waits(herdr_w)
         seq = [[live("a", "busy")], [live("a", "busy")],
                [live("a", "waiting", "input needed")], [live("a", "waiting", "input needed")]]
@@ -51,11 +51,29 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(f["boot"], waits.BOOT)
         [e] = f["events"]
         self.assertEqual((e["from"], e["to"], e["key"], e["at"]), ("busy", "blocked", "claude:a", 10))
+        self.assertNotIn("baseline", e)
         self.assertEqual([b["key"] for b in f["blocked"]], ["claude:a"])
+        self.assertTrue(w.feed(0)["events"][0]["baseline"])
+
+    def test_prompts_open_before_the_agent_started_are_baseline(self):
+        # herdr answers a poll later than the pid files: its pane must still
+        # count as already open
+        herdr_w = mock.Mock()
+        pane = parse_agents(fixture("trust_blocked"))
+        herdr_w.status.side_effect = [{"agents": [], "checked_at": 0}, {"agents": pane, "checked_at": 1},
+                                      {"agents": pane, "checked_at": 2}, {"agents": pane, "checked_at": 3}]
+        w = waits.Waits(herdr_w)
+        with mock.patch.object(common, "live_sessions",
+                               return_value=[live("a", "waiting", "dialog open")]):
+            for i in range(4):
+                w.poll(i * 5)
+        evs = w.feed(0)["events"]
+        self.assertEqual([e["key"] for e in evs], ["claude:a", "herdr::w1:p1"])
+        self.assertTrue(all(e.get("baseline") for e in evs))
 
 
 def ev(seq, to="blocked", **kw):
-    return dict({"seq": seq, "to": to, "from": "idle", "source": "claude", "agent": "claude",
+    return dict({"seq": seq, "key": f"claude:s{seq}", "to": to, "from": "idle", "source": "claude", "agent": "claude",
                  "cwd": "/w/proj", "session_id": "abcdef1234", "waiting_for": "permission prompt",
                  "bridged": False}, **kw)
 
@@ -116,6 +134,18 @@ class NotifierTest(unittest.TestCase):
         self.n.send = mock.Mock(side_effect=OSError("ntfy down"))
         self.feed("b", 1, [ev(1)])
         self.assertEqual(self.n.tick(), 0)
+
+    def test_baseline_and_cooldown(self):
+        self.feed("b", 0, [])
+        self.n.tick()
+        same = "herdr::w1:p1"
+        self.feed("b", 2, [ev(1, baseline=True), ev(2, key=same)])
+        self.assertEqual(self.n.tick(), 1)
+        self.feed("b", 3, [ev(3, key=same)])       # flicker back within a minute
+        self.assertEqual(self.n.tick(), 0)
+        self.n.last["mac/" + same] -= notify.COOLDOWN
+        self.feed("b", 4, [ev(4, key=same)])
+        self.assertEqual(self.n.tick(), 1)
 
     def test_herdr_message(self):
         m = notify.message("jy-macmini", ev(1, source="herdr", herdr_session="", pane_id="w2:p1",

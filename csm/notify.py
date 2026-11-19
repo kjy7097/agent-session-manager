@@ -6,7 +6,8 @@ a dialog), sends one ntfy notification. It stays quiet for:
   - a session connected to Remote Control: the Claude app notifies for it;
   - a machine the user is sitting at (recent keyboard/mouse input there);
   - whatever was already blocked when the control plane or the agent started,
-    so a restart does not replay old prompts.
+    so a restart does not replay old prompts;
+  - the same pane or session again within COOLDOWN seconds.
 
 Config (csm.config.json on the control machine):
   "notify": {
@@ -27,6 +28,7 @@ import time
 import urllib.request
 
 POLL = 10
+COOLDOWN = 60   # a screen-read status can flicker; one notice per pane a minute
 KIND = {"permission prompt": "승인 요청", "input needed": "질문", "dialog open": "대화상자"}
 
 
@@ -68,6 +70,7 @@ class Notifier:
         self.machines, self.fetch, self.idle, self.send = machines, fetch, idle, send
         self.cursor: dict[str, tuple[str, int]] = {}   # machine id -> (boot, seq)
         self.sent: list[dict] = []                     # last few, for debugging
+        self.last: dict[str, float] = {}               # event key -> when notified
 
     def _quiet(self, mid: str) -> bool:
         limit = self.conf.get("quietIfActiveSeconds", 60)
@@ -93,8 +96,10 @@ class Notifier:
                 self.cursor[mid] = (feed.get("boot"), feed.get("seq", 0))
                 continue
             self.cursor[mid] = (boot, feed.get("seq", seq))
+            now = time.time()
             todo = [e for e in feed.get("events") or []
-                    if e.get("to") == "blocked" and not e.get("bridged")]
+                    if e.get("to") == "blocked" and not e.get("bridged") and not e.get("baseline")
+                    and now - self.last.get(f"{mid}/{e.get('key')}", 0) >= COOLDOWN]
             if not todo or self._quiet(mid):
                 continue
             for e in todo:
@@ -105,6 +110,7 @@ class Notifier:
                     _log(f"send failed: {ex!r}")
                     continue
                 n += 1
+                self.last[f"{mid}/{e.get('key')}"] = now
                 self.sent = (self.sent + [dict(msg, at=time.time(), machine=mid)])[-20:]
         return n
 

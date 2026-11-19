@@ -134,22 +134,28 @@ class TrackerTest(unittest.TestCase):
 
     def test_change_needs_two_polls(self):
         t = herdr.Tracker()
-        self.feed(t, ["idle", "idle", "blocked", "blocked", "idle", "idle"])
+        self.feed(t, ["idle", "blocked", "blocked", "idle"])
         self.assertEqual([(e["from"], e["to"]) for e in t.events],
                          [(None, "idle"), ("idle", "blocked"), ("blocked", "idle")])
         blocked = t.events[1]
-        self.assertEqual(blocked["at"], 10)       # first seen, not confirmed
+        self.assertEqual(blocked["at"], 5)        # first seen, not confirmed
         self.assertEqual(blocked["session_id"], "sid")
         self.assertEqual(t.since(1), t.events[1:])
 
-    def test_flicker_is_not_a_change(self):
+    def test_a_passing_blocked_frame_is_not_a_change(self):
         t = herdr.Tracker()
-        self.feed(t, ["idle", "idle", "blocked", "idle", "unknown", "idle"])
+        self.feed(t, ["idle", "idle", "blocked", "idle", "blocked", "idle"])
         self.assertEqual([e["to"] for e in t.events], ["idle"])
+
+    def test_leaving_blocked_counts_at_once(self):
+        # answer a prompt, get the next one 5s later: two waits
+        t = herdr.Tracker()
+        self.feed(t, ["blocked", "blocked", "idle", "blocked", "blocked"])
+        self.assertEqual([e["to"] for e in t.events], ["blocked", "idle", "blocked"])
 
     def test_since_follows_the_live_status(self):
         t = herdr.Tracker()
-        self.feed(t, ["idle", "idle"])
+        self.feed(t, ["idle"])
         [r] = t.observe([row("blocked")], 10)
         self.assertEqual(r["since"], 10)          # candidate's own start
         [r] = t.observe([row("idle")], 15)
@@ -164,8 +170,7 @@ class TrackerTest(unittest.TestCase):
     def test_event_buffer_is_bounded(self):
         t = herdr.Tracker()
         with mock.patch.object(herdr, "MAX_EVENTS", 3):
-            self.feed(t, ["idle", "idle", "working", "working", "idle", "idle",
-                          "working", "working"])
+            self.feed(t, ["idle", "working", "idle", "working"])
         self.assertEqual([e["seq"] for e in t.events], [2, 3, 4])
 
 
