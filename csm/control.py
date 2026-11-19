@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__, updater
+from . import __version__, notify, updater
 from .config import load_config
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -651,12 +651,38 @@ def _start_code_sync():
     updater.start_code_sync(machines, health, busy)
 
 
+def _start_notify(cfg: dict):
+    """Phone notifications for agents waiting on the user (see notify.py);
+    off until csm.config.json has notify.ntfy."""
+    conf = cfg.get("notify") or {}
+    ntfy = conf.get("ntfy") or {}
+    if not (ntfy.get("url") and ntfy.get("topic")):
+        return
+
+    def reg():
+        c = load_config()
+        return {"cfg": c, "by_id": {m["id"]: m for m in build_registry(c)}}
+
+    def machines():
+        return [m for m in build_registry(load_config()) if m.get("baseUrl")]
+
+    def fetch(mid, since):
+        return _agent_json(reg(), mid, "GET", f"waits?since={int(since)}", timeout=8)
+
+    def idle(mid):
+        return _agent_json(reg(), mid, "GET", "idle", timeout=6).get("idleSeconds")
+
+    notify.Notifier(conf, machines, fetch, idle,
+                    lambda msg, click: notify.send_ntfy(ntfy, msg, click)).start()
+
+
 def main():
     cfg = load_config()
     host = cfg["control"]["host"]
     port = int(cfg["control"]["port"])
     httpd = ThreadingHTTPServer((host, port), _make_handler(cfg))
     _start_code_sync()
+    _start_notify(cfg)
     n = len(build_registry(cfg))
     sys.stderr.write(
         f"csm-control {__version__} on http://{host}:{port}  ({n} machine(s))\n"

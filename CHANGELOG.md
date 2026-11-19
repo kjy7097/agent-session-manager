@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **herdr panes show up next to sessions.** Each agent watches
+  [herdr](https://herdr.dev) when it is installed: the machine header counts
+  its agents and how many are blocked on an approval or a question, a session
+  running in a pane gets a badge with the pane and its status, and panes with
+  no listed session (a folder-trust prompt, an agent CSM does not read) get
+  their own list. Tapping one shows the pane's screen, read-only. Matching
+  uses the session id herdr's Claude integration reports
+  (`herdr integration install claude`), so nothing is listed twice.
+- **Phone notifications when an agent waits for you.** With `notify.ntfy` set
+  in the control config, a blocked herdr pane or a Claude session at a
+  permission prompt, question or dialog sends one ntfy notification per wait.
+  Sessions on Remote Control are left to the Claude app, and nothing is sent
+  for the machine you are sitting at or for prompts that were already open when
+  the agent or control plane started. No transcript text is sent.
 - **Forgotten sessions close themselves.** Each agent stops a running session
   that has had nothing written to its transcript, and was not started, in the
   last 3 days (`closeIdleDays` in the agent config; `0` turns it off). Every

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import __version__, accounts, codex, common, herdr, inbox, move, rbrowser, skills, updater
+from . import __version__, accounts, codex, common, herdr, inbox, move, rbrowser, skills, updater, waits
 from .config import load_config
 
 HERE = Path(__file__).resolve().parent
@@ -200,6 +200,7 @@ class Agent:
         self.log_dir = Path(cfg.get("logDir") or (common.claude_home() / ".csm-logs"))
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.herdr = herdr.Watcher(cfg)
+        self.waits = waits.Waits(self.herdr)
 
     # ---- handlers -------------------------------------------------------
     def health(self) -> dict:
@@ -786,6 +787,12 @@ def _make_handler(agent: Agent):
                 return self._send({"idleSeconds": common.user_idle_seconds()})
             if u.path == "/herdr":
                 return self._send(agent.herdr_status())
+            if u.path == "/waits":
+                try:
+                    since = int((q.get("since") or ["0"])[0])
+                except ValueError:
+                    since = 0
+                return self._send(agent.waits.feed(since))
             if u.path == "/herdr/screen":
                 try:
                     text = agent.herdr.screen((q.get("session") or [""])[0],
@@ -1151,6 +1158,7 @@ def main():
     httpd = ThreadingHTTPServer((host, port), _make_handler(agent))
     updater.start_claude_updates(cfg, agent.claude_path)
     agent.herdr.start()
+    agent.waits.start()
     threading.Thread(target=_warm_summaries, daemon=True, name="warm").start()
     idle_days = cfg.get("closeIdleDays", 3)
     if idle_days:

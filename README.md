@@ -113,6 +113,32 @@ created by ASM (unlimited, automatic).** There is no "open in app" button for
 Codex — the app can't be driven from outside — but sessions ASM creates simply
 appear there.
 
+## herdr and phone notifications
+
+When [herdr](https://herdr.dev) is installed on a machine, its agent polls
+every running herdr server (`herdr agent list`, every 5s) and the UI shows
+herdr panes next to sessions: a count on the machine header (`herdr ●3 ⚠1`),
+a pane badge on sessions running in herdr, and a list of panes with no listed
+session. Tapping one shows the pane's screen, read-only; answer in herdr.
+Install herdr's Claude integration (`herdr integration install claude`) so
+panes carry their Claude session id. Settings (agent config, optional):
+`"herdr": {"enabled": false | "path": "..." | "configDir": "..."}`.
+
+To get a phone notification whenever an agent waits for you, run an
+[ntfy](https://ntfy.sh) server and add to the control config:
+
+```json
+"notify": {
+  "ntfy": {"url": "http://127.0.0.1:2586", "topic": "csm-<random>", "token": "optional"},
+  "clickUrl": "http://<control>:8765/",
+  "quietIfActiveSeconds": 60
+}
+```
+
+Then subscribe to the topic in the ntfy app. One notification is sent per
+wait (permission prompt, question, dialog, herdr `blocked`); Remote Control
+sessions are skipped because the Claude app notifies for them.
+
 ## Architecture
 
 ```

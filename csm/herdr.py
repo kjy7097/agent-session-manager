@@ -203,15 +203,14 @@ class Tracker:
 
     def _emit(self, row: dict, old, new, at: float):
         self.seq += 1
-        self.events.append({"seq": self.seq, "at": at, "from": old, "to": new,
-                            **{k: row.get(k) for k in ("session", "pane_id", "agent", "name",
-                                                       "cwd", "session_id")}})
+        self.events.append({**{k: v for k, v in row.items() if k not in ("status", "since")},
+                            "seq": self.seq, "at": at, "from": old, "to": new})
         del self.events[:-MAX_EVENTS]
 
     def observe(self, rows: list[dict], now: float) -> list[dict]:
         seen = set()
         for r in rows:
-            key = (r["session"], r["pane_id"])
+            key = r.get("key") or (r["session"], r["pane_id"])
             seen.add(key)
             st = self.panes.get(key)
             if st is None:

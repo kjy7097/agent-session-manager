@@ -106,6 +106,31 @@ ASM이 **할 수 없는** 한 가지: **데스크톱 앱에 프로젝트/폴더�
 자동).** Codex에는 "앱에서 열기" 버튼이 없습니다(앱을 외부에서 조종할 수 없으므로)
 — 하지만 ASM이 만든 세션은 그냥 앱에 나타납니다.
 
+## herdr 연동과 폰 알림
+
+머신에 [herdr](https://herdr.dev)가 설치돼 있으면 에이전트가 떠 있는 herdr
+서버를 5초마다 읽어(`herdr agent list`) 화면에 보여 줍니다. 머신 헤더에 개수
+(`herdr ●3 ⚠1`), herdr에서 도는 세션에 pane 배지, 세션 목록에 없는 pane은 따로
+목록으로 나옵니다. 누르면 그 pane 화면을 읽기 전용으로 보여 주며, 응답은 herdr에서
+합니다. pane과 Claude 세션을 이어 주려면 herdr의 Claude 통합을 설치하세요
+(`herdr integration install claude`). 설정(에이전트, 선택):
+`"herdr": {"enabled": false | "path": "..." | "configDir": "..."}`.
+
+에이전트가 응답을 기다릴 때 폰으로 알림을 받으려면 [ntfy](https://ntfy.sh)
+서버를 띄우고 control 설정에 추가합니다:
+
+```json
+"notify": {
+  "ntfy": {"url": "http://127.0.0.1:2586", "topic": "csm-<무작위>", "token": "선택"},
+  "clickUrl": "http://<control>:8765/",
+  "quietIfActiveSeconds": 60
+}
+```
+
+ntfy 앱에서 그 topic을 구독하면 됩니다. 대기 한 번(승인 요청, 질문, 대화상자,
+herdr `blocked`)에 알림 하나가 가고, Remote Control 세션은 Claude 앱이 알려 주므로
+보내지 않습니다.
+
 ## 구조
 
 ```
