@@ -1,0 +1,23 @@
+{
+  "id": "cli:agent:list",
+  "result": {
+    "agents": [
+      {
+        "agent": "claude",
+        "agent_status": "blocked",
+        "cwd": "/tmp/herdr-test",
+        "focused": true,
+        "foreground_cwd": "/tmp/herdr-test",
+        "launch_pending": true,
+        "name": "csmtest",
+        "pane_id": "w1:p1",
+        "revision": 0,
+        "state_change_seq": 1,
+        "tab_id": "w1:t1",
+        "terminal_id": "term_660a2ef1a53ca1",
+        "workspace_id": "w1"
+      }
+    ],
+    "type": "agent_list"
+  }
+}

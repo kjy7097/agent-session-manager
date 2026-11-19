@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import __version__, accounts, codex, common, inbox, move, rbrowser, skills, updater
+from . import __version__, accounts, codex, common, herdr, inbox, move, rbrowser, skills, updater
 from .config import load_config
 
 HERE = Path(__file__).resolve().parent
@@ -199,6 +199,7 @@ class Agent:
         self.claude_path = cfg.get("claudePath") or _which_claude()
         self.log_dir = Path(cfg.get("logDir") or (common.claude_home() / ".csm-logs"))
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        self.herdr = herdr.Watcher(cfg)
 
     # ---- handlers -------------------------------------------------------
     def health(self) -> dict:
@@ -215,6 +216,7 @@ class Agent:
             "busy": any(r.get("state") == "spawning" for r in list(_launches.values())),
             "claudeUpdate": updater.claude_status(),
             "autoClosed": list(_auto_closed),
+            "herdr": self.herdr.summary(),
         }
 
     def folders(self, with_codex: bool = True) -> dict:
@@ -759,6 +761,14 @@ def _make_handler(agent: Agent):
                 return self._send(agent.health())
             if u.path == "/idle":
                 return self._send({"idleSeconds": common.user_idle_seconds()})
+            if u.path == "/herdr":
+                return self._send(agent.herdr.status())
+            if u.path == "/herdr/events":
+                try:
+                    since = int((q.get("since") or ["0"])[0])
+                except ValueError:
+                    since = 0
+                return self._send(agent.herdr.events(since))
             if u.path == "/rb/tabs":
                 return self._send(rbrowser.tabs())
             if u.path == "/rb/frame":
@@ -1107,6 +1117,7 @@ def main():
     # instances are prevented by running a single scheduled task, not here.
     httpd = ThreadingHTTPServer((host, port), _make_handler(agent))
     updater.start_claude_updates(cfg, agent.claude_path)
+    agent.herdr.start()
     threading.Thread(target=_warm_summaries, daemon=True, name="warm").start()
     idle_days = cfg.get("closeIdleDays", 3)
     if idle_days:

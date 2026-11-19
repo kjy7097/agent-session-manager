@@ -1,0 +1,31 @@
+{
+  "id": "cli:agent:list",
+  "result": {
+    "agents": [
+      {
+        "agent": "claude",
+        "agent_session": {
+          "agent": "claude",
+          "kind": "id",
+          "source": "herdr:claude",
+          "value": "d7856def-9130-430e-9a76-83237161ea92"
+        },
+        "agent_status": "blocked",
+        "cwd": "/tmp/herdr-test",
+        "focused": true,
+        "foreground_cwd": "/tmp/herdr-test",
+        "interactive_ready": true,
+        "name": "csmtest",
+        "pane_id": "w1:p1",
+        "revision": 2,
+        "state_change_seq": 4,
+        "tab_id": "w1:t1",
+        "terminal_id": "term_660a2ef1a53ca1",
+        "terminal_title": "\u2733 Apple or Banana question",
+        "terminal_title_stripped": "Apple or Banana question",
+        "workspace_id": "w1"
+      }
+    ],
+    "type": "agent_list"
+  }
+}
