@@ -111,8 +111,7 @@ def call_env(sock: Path) -> dict:
     return env
 
 
-def call(binary: str, sock: Path, *args: str) -> dict:
-    """Run one herdr CLI command against one server; return its `result`."""
+def _run(binary: str, sock: Path, args) -> subprocess.CompletedProcess:
     kw = {}
     if IS_WIN:
         kw["creationflags"] = 0x08000000   # CREATE_NO_WINDOW: no console flash
@@ -123,6 +122,23 @@ def call(binary: str, sock: Path, *args: str) -> dict:
         raise HerdrError("timeout", f"herdr {' '.join(args)} timed out")
     except OSError as e:
         raise HerdrError("exec_failed", str(e))
+    return p
+
+
+def _error(p: subprocess.CompletedProcess) -> HerdrError | None:
+    for raw in (p.stdout, p.stderr):
+        try:
+            err = json.loads(raw.decode("utf-8", "replace")).get("error")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(err, dict):
+            return HerdrError(str(err.get("code") or "error"), str(err.get("message") or ""))
+    return None
+
+
+def call(binary: str, sock: Path, *args: str) -> dict:
+    """Run one herdr CLI command against one server; return its `result`."""
+    p = _run(binary, sock, args)
     # errors come as JSON too, on stdout or stderr depending on the command
     for raw in (p.stdout, p.stderr):
         try:
@@ -137,6 +153,14 @@ def call(binary: str, sock: Path, *args: str) -> dict:
         if isinstance(obj.get("result"), dict):
             return obj["result"]
     raise HerdrError("bad_output", f"herdr exited {p.returncode} without JSON")
+
+
+def call_text(binary: str, sock: Path, *args: str) -> str:
+    """Run a herdr command that prints plain text (pane read)."""
+    p = _run(binary, sock, args)
+    if p.returncode != 0:
+        raise _error(p) or HerdrError("failed", f"herdr exited {p.returncode}")
+    return p.stdout.decode("utf-8", "replace")
 
 
 def parse_agents(result: dict, session: str = "") -> list[dict]:
@@ -279,6 +303,19 @@ class Watcher:
             return {"installed": s["installed"], "running": s["running"],
                     "agents": len(s["agents"]),
                     "blocked": sum(1 for a in s["agents"] if a["status"] == "blocked")}
+
+    def screen(self, session: str, pane_id: str, lines: int = 40) -> str:
+        """What a pane shows right now: the approval or question an agent is
+        blocked on. Visible rows only, so the pane's viewport never moves."""
+        binary = find_binary(self.cfg.get("path"))
+        if not binary:
+            raise HerdrError("not_installed")
+        sock = dict(socket_paths(config_dir(self.cfg.get("configDir")))).get(session)
+        if sock is None:
+            raise HerdrError(NOT_RUNNING)
+        lines = max(1, min(int(lines), 200))
+        return call_text(binary, sock, "pane", "read", pane_id, "--source", "visible",
+                         "--lines", str(lines))
 
     def events(self, since: int = 0) -> dict:
         with self.lock:

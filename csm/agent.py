@@ -244,7 +244,30 @@ class Agent:
         if with_codex:
             rows += codex.list_sessions_for_cwd(cwd)
         rows.sort(key=lambda r: r.get("last_activity") or 0, reverse=True)
+        self._mark_herdr(rows)
         return {"sessions": rows, "activeAccount": accounts.active()}
+
+    def _mark_herdr(self, rows: list) -> None:
+        """Tag session rows that run in a herdr pane. herdr only annotates: a
+        session is listed from its jsonl or rollout whether or not herdr runs
+        it, so it is never listed twice."""
+        panes = {a["session_id"]: a for a in self.herdr.status()["agents"] if a.get("session_id")}
+        for r in rows:
+            a = panes.get(r.get("session_id"))
+            if a:
+                r["herdr"] = {k: a.get(k) for k in ("session", "pane_id", "status", "name", "since")}
+
+    def herdr_status(self) -> dict:
+        """herdr's agents, each marked `known` when CSM already lists its
+        session. The rest (a folder-trust prompt before any session exists, an
+        agent CSM does not read) are shown on their own."""
+        st = self.herdr.status()
+        for a in st["agents"]:
+            sid = a.get("session_id")
+            a["known"] = bool(sid) and (
+                common.find_session_file(sid) is not None if a.get("agent") == "claude"
+                else a.get("agent") == "codex" and codex.has_session(sid))
+        return st
 
     def browse(self, path: str | None) -> dict:
         return common.browse_dir(path)
@@ -762,7 +785,17 @@ def _make_handler(agent: Agent):
             if u.path == "/idle":
                 return self._send({"idleSeconds": common.user_idle_seconds()})
             if u.path == "/herdr":
-                return self._send(agent.herdr.status())
+                return self._send(agent.herdr_status())
+            if u.path == "/herdr/screen":
+                try:
+                    text = agent.herdr.screen((q.get("session") or [""])[0],
+                                              (q.get("pane") or [""])[0],
+                                              int((q.get("lines") or ["40"])[0]))
+                except ValueError:
+                    return self._send({"error": "bad lines"}, 400)
+                except herdr.HerdrError as e:
+                    return self._send({"error": e.code, "message": str(e)}, 404)
+                return self._send({"text": text})
             if u.path == "/herdr/events":
                 try:
                     since = int((q.get("since") or ["0"])[0])

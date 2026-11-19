@@ -181,6 +181,12 @@ def _all_rollouts():
             yield f
 
 
+def has_session(thread_id: str) -> bool:
+    """Whether a rollout for this thread exists (its file name ends in the id)."""
+    d = sessions_dir()
+    return bool(thread_id) and d.is_dir() and any(d.rglob(f"rollout-*{thread_id}.jsonl"))
+
+
 def _new_state() -> dict:
     return {"sid": None, "cwd": None, "first_prompt": None, "model": None,
             "msg_count": 0, "last_ts": ""}

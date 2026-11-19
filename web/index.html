@@ -90,6 +90,12 @@
   .badge.node { color:var(--accent2); border-color:var(--accent2); }
   .badge.herdr { color:var(--muted); }
   .badge.herdr.blocked { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .badge.herdr.click { cursor:pointer; }
+  .hpanes { margin:4px 0 0 10px; padding-left:8px; border-left:1px solid var(--border); }
+  .hpane { display:flex; align-items:center; gap:6px; padding:5px 6px 5px 9px; border-radius:6px; cursor:pointer; font-size:12px; min-width:0; }
+  .hpane:hover { background:var(--bg); }
+  .hpane .hcwd { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .hscreen { margin:0; padding:12px 18px; overflow:auto; flex:1; font-family:ui-monospace,monospace; font-size:12px; line-height:1.35; white-space:pre; background:var(--bg); }
   .actions { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; }
   .searchbox { width:100%; background:var(--bg); border:1px solid var(--border); color:var(--fg); padding:8px 10px; border-radius:6px; font-size:13px; }
   .cmd { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:9px 11px; font-family:ui-monospace,monospace; font-size:12px; word-break:break-all; cursor:pointer; color:var(--accent2); }
@@ -232,6 +238,15 @@
   </div>
 </div>
 
+<div class="modal-bg" id="hscr" onclick="if(event.target.id==='hscr')closeHerdrScreen()">
+  <div class="modal wide">
+    <h3 id="hscr-title">herdr</h3>
+    <pre class="hscreen" id="hscr-text"></pre>
+    <div class="modal-foot"><span class="cur" id="hscr-note" style="flex:1;font-size:12px;color:var(--muted)"></span>
+      <button onclick="reloadHerdrScreen()" data-i18n="새로고침">새로고침</button>
+      <button onclick="closeHerdrScreen()" data-i18n="닫기">닫기</button></div>
+  </div>
+</div>
 <div class="modal-bg" id="acct" onclick="if(event.target.id==='acct')closeAccounts()">
   <div class="modal" style="width:min(560px,96vw)">
     <h3 data-i18n="클로드 계정">클로드 계정</h3>
@@ -379,7 +394,7 @@ const EN={
 "Codex 세션 생성됨":"Codex session created","⌨ 터미널":"⌨ Terminal","📋 터미널 명령 복사됨 — 터미널에 붙여넣으세요":"📋 Terminal command copied — paste it into your terminal","아래 명령을 복사해 터미널에서 실행:":"Copy this command and run it in your terminal:","터미널에서 이어가기 (SSH 명령 복사)":"Continue in a terminal (copy SSH command)","터미널에서 인터랙티브로 이어가기":"Continue interactively in a terminal","열기":"Open","👁 미리보기":"👁 Preview","Fork":"Fork","삭제":"Delete","■ 종료":"■ Stop","💬 대화":"💬 Chat",
 "📌 고정":"📌 Pin","📌 고정됨":"📌 Pinned","상단 고정":"Pin to top","상단 고정 해제":"Unpin from top",
 "폴더 없음 — ＋로 추가":"No folders — add with ＋",
- "🔎 폴더 검색 · Enter로 전체 세션 검색":"🔎 Filter folders · Enter to search all sessions","지우기":"Clear","🔎 전체 세션 검색":"🔎 Search all sessions","닫기":"Close","검색 중…":"Searching…","머신":"machines","건":"","일부만":"partial","결과가 많아 일부만 표시합니다":"Too many matches — showing the most recent","검색할 수 있는 머신이 없습니다":"No reachable machines","종료 중…":"stopping…","이 머신 새로고침":"Refresh this machine","🟧 이미 실행 중인 세션에 연결하는 중…":"🟧 Attaching to the session that is already running…","🟧 큰 대화를 불러오는 중… ":"🟧 Loading a large conversation… ","초":"s","이 머신이 쓰는 계정":"Account this machine uses","이 세션의 계정":"This session's account","이 세션은 다른 계정으로 실행됐습니다":"Started under a different account","종료하고 현재 계정으로 다시 열기":"Stop and reopen under the current account","(으)로 전환":"","이 세션을 종료하고 현재 계정으로 다시 열까요?":"Stop this session and reopen it under the current account?","실행 중인 이 세션을 종료할까요?":"Stop this running session?","종료 실패: ":"Could not stop: ","클로드 계정":"Claude accounts","클로드 계정 전환":"Switch Claude account","로그인 안 됨":"not signed in","사용 중":"in use","사용":"Use","로그인":"Sign in","다시 로그인":"Sign in again","머신 기본":"machine default","계정 없음":"No accounts","새 계정 이름":"New account name","머신":"Machine","로그인할 조직":"Organization to sign in to","원격 제어 막힘":"Remote Control blocked","이 조직은 원격 제어를 막아 두어 이 매니저로 세션을 열 수 없습니다":"This organization blocks Remote Control, so this manager cannot open sessions with it","로그인 대기가 끊겼습니다 — 새 주소를 받아 다시 로그인해 주세요.":"That sign-in is no longer waiting — get a new link and sign in again.","로그인 대기가 끝났습니다 (시간 초과 또는 에이전트 재시작) — 새 주소를 받아 다시 로그인해 주세요.":"That sign-in expired (timeout or agent restart) — get a new link and sign in again.","코드가 틀렸거나 만료됐습니다. 로그인 주소를 다시 받아 주세요.":"The code was wrong or has expired. Get a new sign-in link.","로그인 주소 받기":"Get sign-in link","브라우저에서 선택":"Choose in the browser","조직 ID 직접 입력…":"Enter organization ID…","지금 조직: ":"Current organization: ","다시 로그인 / 조직 변경":"Sign in again / change org","처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.":"Sign in once with 'Choose in the browser' and that organization joins this list.","＋ 추가":"＋ Add","이름을 입력하세요":"Enter a name","만드는 중…":"Creating…","계정 전환됨: ":"Switched to: ","이 계정을 삭제할까요? 세션 기록은 공유라 지워지지 않습니다.":"Delete this account? Session history is shared and is not deleted.","로그인 주소를 받는 중…":"Getting the sign-in link…","아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.":"Open the link, sign in, then paste the code you get back.","여기에 코드 붙여넣기":"Paste the code here","확인":"Submit","브라우저에서 로그인한 뒤 코드를 붙여넣으세요":"Sign in in the browser, then paste the code","코드를 붙여넣으세요":"Paste the code","확인 중…":"Checking…","로그인 완료":"Signed in","모두 펼치기":"Expand all","모두 접기":"Collapse all","노드의 폴더를 고르세요.":"Pick a folder.","📌 추가됨":"📌 added","더보기":"Show more","접기":"Show less","herdr 에이전트":"herdr agents","응답 대기":"waiting for you",
+ "🔎 폴더 검색 · Enter로 전체 세션 검색":"🔎 Filter folders · Enter to search all sessions","지우기":"Clear","🔎 전체 세션 검색":"🔎 Search all sessions","닫기":"Close","검색 중…":"Searching…","머신":"machines","건":"","일부만":"partial","결과가 많아 일부만 표시합니다":"Too many matches — showing the most recent","검색할 수 있는 머신이 없습니다":"No reachable machines","종료 중…":"stopping…","이 머신 새로고침":"Refresh this machine","🟧 이미 실행 중인 세션에 연결하는 중…":"🟧 Attaching to the session that is already running…","🟧 큰 대화를 불러오는 중… ":"🟧 Loading a large conversation… ","초":"s","이 머신이 쓰는 계정":"Account this machine uses","이 세션의 계정":"This session's account","이 세션은 다른 계정으로 실행됐습니다":"Started under a different account","종료하고 현재 계정으로 다시 열기":"Stop and reopen under the current account","(으)로 전환":"","이 세션을 종료하고 현재 계정으로 다시 열까요?":"Stop this session and reopen it under the current account?","실행 중인 이 세션을 종료할까요?":"Stop this running session?","종료 실패: ":"Could not stop: ","클로드 계정":"Claude accounts","클로드 계정 전환":"Switch Claude account","로그인 안 됨":"not signed in","사용 중":"in use","사용":"Use","로그인":"Sign in","다시 로그인":"Sign in again","머신 기본":"machine default","계정 없음":"No accounts","새 계정 이름":"New account name","머신":"Machine","로그인할 조직":"Organization to sign in to","원격 제어 막힘":"Remote Control blocked","이 조직은 원격 제어를 막아 두어 이 매니저로 세션을 열 수 없습니다":"This organization blocks Remote Control, so this manager cannot open sessions with it","로그인 대기가 끊겼습니다 — 새 주소를 받아 다시 로그인해 주세요.":"That sign-in is no longer waiting — get a new link and sign in again.","로그인 대기가 끝났습니다 (시간 초과 또는 에이전트 재시작) — 새 주소를 받아 다시 로그인해 주세요.":"That sign-in expired (timeout or agent restart) — get a new link and sign in again.","코드가 틀렸거나 만료됐습니다. 로그인 주소를 다시 받아 주세요.":"The code was wrong or has expired. Get a new sign-in link.","로그인 주소 받기":"Get sign-in link","브라우저에서 선택":"Choose in the browser","조직 ID 직접 입력…":"Enter organization ID…","지금 조직: ":"Current organization: ","다시 로그인 / 조직 변경":"Sign in again / change org","처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.":"Sign in once with 'Choose in the browser' and that organization joins this list.","＋ 추가":"＋ Add","이름을 입력하세요":"Enter a name","만드는 중…":"Creating…","계정 전환됨: ":"Switched to: ","이 계정을 삭제할까요? 세션 기록은 공유라 지워지지 않습니다.":"Delete this account? Session history is shared and is not deleted.","로그인 주소를 받는 중…":"Getting the sign-in link…","아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.":"Open the link, sign in, then paste the code you get back.","여기에 코드 붙여넣기":"Paste the code here","확인":"Submit","브라우저에서 로그인한 뒤 코드를 붙여넣으세요":"Sign in in the browser, then paste the code","코드를 붙여넣으세요":"Paste the code","확인 중…":"Checking…","로그인 완료":"Signed in","모두 펼치기":"Expand all","모두 접기":"Collapse all","노드의 폴더를 고르세요.":"Pick a folder.","📌 추가됨":"📌 added","더보기":"Show more","접기":"Show less","herdr 에이전트":"herdr agents","응답 대기":"waiting for you","작업 중":"working","대기":"idle","완료":"done","새로고침":"Refresh","herdr 화면 (읽기 전용) — 응답은 herdr에서 하세요":"herdr screen (read-only) — answer in herdr","화면을 읽지 못했습니다: ":"Could not read the screen: ",
 "이 폴더 세션 전체 삭제":"Delete all sessions in this folder","목록에서 제거(핀 해제)":"Remove from list (unpin)","머신 제거":"Remove machine",
 "에이전트 없음":"no agent","개":"","　":" ",
 "이 세션을 삭제할까요? 되돌릴 수 없습니다.":"Delete this session? This cannot be undone.",
@@ -589,6 +604,7 @@ function renderSidebar(){
     const rem = m.is_self?"":`<button class="iconbtn del" title="머신 제거" onclick='removeMachine(${mj},${nmj})'>✕</button>`;
     const g=document.createElement("div"); g.className="nodegrp";
     g.innerHTML=`<div class="nodehead"><span>${osIcon(m.os)}</span><span class="nm">${esc(m.name)}</span>${status}${acctTag}<span class="hdbadge" id="hd-${cssid(m.id)}"></span>${ref}${plus}${ren}${rem}</div>
+      <div class="hpanes" id="hp-${cssid(m.id)}" style="display:none"></div>
       <div class="nodefolders" id="nf-${cssid(m.id)}"></div>`;
     host.appendChild(g);
     if(m.online&&m.agentReady){ loadNodeFolders(m); loadHerdr(m); }
@@ -608,7 +624,49 @@ async function loadHerdr(m){
   const tip=[`herdr ${h.version||""} · ${agents.length} ${t("herdr 에이전트")}`,
     ...blocked.map(a=>`⚠ ${a.pane_id} ${a.agent}${a.name?" ("+a.name+")":""} ${t("응답 대기")} · ${a.cwd}`)].join("\n");
   el.innerHTML=`<span class="badge herdr${blocked.length?" blocked":""}" title="${esc(tip)}">herdr ●${agents.length}${blocked.length?" ⚠"+blocked.length:""}</span>`;
+  HERDR[m.id]=agents;
+  // Panes CSM has no session row for (a folder-trust prompt before the session
+  // exists, an agent CSM does not read) are listed here, blocked ones first.
+  const hp=$("#hp-"+cssid(m.id)), loose=agents.filter(a=>!a.known)
+    .sort((a,b)=>(b.status==="blocked")-(a.status==="blocked"));
+  if(hp){
+    hp.style.display=loose.length?"":"none";
+    const mj=JSON.stringify(m.id);
+    hp.innerHTML=loose.map(a=>`<div class="hpane" onclick='openHerdrScreen(${mj},${JSON.stringify(a.session)},${JSON.stringify(a.pane_id)})' title="${esc(a.cwd)}">
+      ${herdrBadge(a)}<span>${esc(a.agent||"?")}${a.name?" · "+esc(a.name):""}</span><span class="hcwd">${esc(a.cwd)}</span></div>`).join("");
+  }
+  // keep session rows of an open folder on this machine in step
+  if(FOLDER_MACHINE===m.id) document.querySelectorAll(".session[data-sid]").forEach(row=>{
+    const a=agents.find(x=>x.session_id===row.dataset.sid), slot=row.querySelector(".hslot");
+    if(slot) slot.innerHTML=a?herdrBadge(a,m.id):"";
+  });
 }
+const HERDR={};
+const H_LABEL={blocked:"⚠ 응답 대기",working:"작업 중",idle:"대기",done:"완료",unknown:"?"};
+function herdrBadge(a, mid){
+  const label=a.status==="blocked"?"⚠ "+t("응답 대기"):t((H_LABEL[a.status]||a.status));
+  const click=mid?` click" onclick='event.stopPropagation();openHerdrScreen(${JSON.stringify(mid)},${JSON.stringify(a.session)},${JSON.stringify(a.pane_id)})'`:`"`;
+  return `<span class="badge herdr${a.status==="blocked"?" blocked":""}${click} title="herdr ${esc(a.session?a.session+" ":"")}${esc(a.pane_id)}">herdr ${esc(a.pane_id)} · ${esc(label)}</span>`;
+}
+let HSCR=null;
+function openHerdrScreen(mid, session, pane){
+  HSCR={mid,session,pane};
+  $("#hscr-title").textContent=`${mById(mid)?.name||mid} · herdr ${session?session+" · ":""}${pane}`;
+  $("#hscr-note").textContent=t("herdr 화면 (읽기 전용) — 응답은 herdr에서 하세요");
+  $("#hscr").classList.add("show");
+  reloadHerdrScreen();
+}
+async function reloadHerdrScreen(){
+  if(!HSCR) return;
+  const {mid,session,pane}=HSCR, pre=$("#hscr-text");
+  pre.textContent=t("불러오는 중…");
+  try{
+    const r=await apiM(mid,`herdr/screen?session=${encodeURIComponent(session)}&pane=${encodeURIComponent(pane)}&lines=40`);
+    pre.textContent=r.text||"";
+    pre.scrollTop=pre.scrollHeight;
+  }catch(e){ pre.textContent=t("화면을 읽지 못했습니다: ")+e.message; }
+}
+function closeHerdrScreen(){ $("#hscr").classList.remove("show"); HSCR=null; }
 setInterval(()=>{ for(const m of MACHINES||[]) if(m.online&&m.agentReady) loadHerdr(m); }, 15000);
 
 async function loadNodeFolders(m){
@@ -979,7 +1037,8 @@ function sessionRow(s, mid, cwd){
     const acctBadge = (!isCx && s.account)
       ? `<span class="badge acct${stale?" stale":""}" title="${stale?t("이 세션은 다른 계정으로 실행됐습니다"):t("이 세션의 계정")}">👤 ${esc(s.account)}</span>`
       : (stale ? `<span class="badge acct stale" title="${t("이 세션은 다른 계정으로 실행됐습니다")}">👤 ${esc(t("머신 기본"))}</span>` : "");
-    const badges=agentBadge+modelBadge+acctBadge+`<span class="badge node">${osIcon(m.os)} ${esc(m.name)}</span>`+(s.is_remote_control?`<span class="badge rc">remote</span>`:"")+(s.is_live?`<span class="badge live">live</span>`:"");
+    const badges=agentBadge+modelBadge+acctBadge+`<span class="badge node">${osIcon(m.os)} ${esc(m.name)}</span>`+(s.is_remote_control?`<span class="badge rc">remote</span>`:"")+(s.is_live?`<span class="badge live">live</span>`:"")
+      +`<span class="hslot">${s.herdr?herdrBadge({...s.herdr,session_id:s.session_id},mid):""}</span>`;
     const sj=JSON.stringify(s.session_id);
     const openBtn=s.is_live&&s.bridge_url?`<button class="primary" onclick='window.open(${JSON.stringify(s.bridge_url)},"_blank")'>${t("열기")}</button>`:"";
     const stopBtn=s.is_live?`<button class="danger" onclick='stopSession(${mj},${cj},${sj})'>${t("■ 종료")}</button>`:"";

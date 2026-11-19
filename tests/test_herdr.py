@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from csm import herdr
+from csm import agent as agent_mod, codex, common, herdr
 
 FX = Path(__file__).parent / "fixtures" / "herdr"
 
@@ -223,6 +223,98 @@ class WatcherTest(unittest.TestCase):
             w.start()
         th.assert_not_called()
         self.assertFalse(w.status()["enabled"])
+
+
+class ScreenTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cdir = Path(self.tmp.name)
+        (self.cdir / "herdr.sock").touch()
+        self.w = herdr.Watcher({"herdr": {"configDir": str(self.cdir)}})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_reads_visible_rows_of_the_right_server(self):
+        done = subprocess.CompletedProcess([], 0, "Apple or Banana?\n".encode(), b"")
+        with mock.patch.object(herdr, "find_binary", return_value="/bin/herdr"), \
+                mock.patch.object(herdr.subprocess, "run", return_value=done) as run:
+            self.assertEqual(self.w.screen("", "w1:p1", 999), "Apple or Banana?\n")
+        args = run.call_args.args[0]
+        self.assertEqual(args, ["/bin/herdr", "pane", "read", "w1:p1", "--source", "visible",
+                                "--lines", "200"])
+        self.assertEqual(run.call_args.kwargs["env"]["HERDR_SOCKET_PATH"],
+                         str(self.cdir / "herdr.sock"))
+
+    def test_errors(self):
+        gone = proc({"error": {"code": "pane_not_found", "message": "no"}}, rc=1)
+        with mock.patch.object(herdr, "find_binary", return_value="/bin/herdr"), \
+                mock.patch.object(herdr.subprocess, "run", return_value=gone):
+            with self.assertRaises(herdr.HerdrError) as cm:
+                self.w.screen("", "w9:p9")
+            self.assertEqual(cm.exception.code, "pane_not_found")
+            with self.assertRaises(herdr.HerdrError) as cm:
+                self.w.screen("nosuch", "w1:p1")
+            self.assertEqual(cm.exception.code, herdr.NOT_RUNNING)
+        with mock.patch.object(herdr, "find_binary", return_value=None), \
+                self.assertRaises(herdr.HerdrError) as cm:
+            self.w.screen("", "w1:p1")
+        self.assertEqual(cm.exception.code, "not_installed")
+
+
+class AgentMatchTest(unittest.TestCase):
+    """herdr annotates sessions CSM already lists; it never adds rows."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.agent = agent_mod.Agent({"secret": "x", "claudePath": "claude",
+                                      "logDir": self.tmp.name})
+        rows = (herdr.parse_agents(fixture("question_blocked"))
+                + herdr.parse_agents(fixture("trust_blocked")))
+        rows[1]["pane_id"] = "w1:p2"
+        rows.append(dict(rows[0], pane_id="w1:p3", agent="codex", session_id="thread-1",
+                         status="working"))
+        herdr.Tracker().observe(rows, 0)
+        self.agent.herdr.state.update(installed=True, running=True, agents=rows)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_session_rows_get_their_pane(self):
+        claude_rows = [{"session_id": "d7856def-9130-430e-9a76-83237161ea92"},
+                       {"session_id": "other"}]
+        cx_rows = [{"session_id": "thread-1", "agent": "codex"}]
+        with mock.patch.object(common, "list_sessions_for_cwd", return_value=claude_rows), \
+                mock.patch.object(codex, "list_sessions_for_cwd", return_value=cx_rows), \
+                mock.patch.object(agent_mod.accounts, "active", return_value=None):
+            out = self.agent.sessions("/tmp/herdr-test")["sessions"]
+        self.assertEqual(len(out), 3)
+        by = {r["session_id"]: r.get("herdr") for r in out}
+        self.assertEqual(by["d7856def-9130-430e-9a76-83237161ea92"],
+                         {"session": "", "pane_id": "w1:p1", "status": "blocked",
+                          "name": "csmtest", "since": 0})
+        self.assertEqual(by["thread-1"]["pane_id"], "w1:p3")
+        self.assertIsNone(by["other"])
+
+    def test_known_marks_panes_with_a_listed_session(self):
+        def find(sid):
+            return Path("/x.jsonl") if sid == "d7856def-9130-430e-9a76-83237161ea92" else None
+        with mock.patch.object(common, "find_session_file", side_effect=find), \
+                mock.patch.object(codex, "has_session", return_value=False):
+            st = self.agent.herdr_status()
+        self.assertEqual([a["known"] for a in st["agents"]], [True, False, False])
+
+
+class CodexHasSessionTest(unittest.TestCase):
+    def test_rollout_name_ends_in_thread_id(self):
+        with tempfile.TemporaryDirectory() as t:
+            day = Path(t) / "sessions" / "2026" / "11" / "20"
+            day.mkdir(parents=True)
+            (day / "rollout-2026-11-20T00-00-00-abc-123.jsonl").touch()
+            with mock.patch.dict(os.environ, {"CODEX_HOME": t}):
+                self.assertTrue(codex.has_session("abc-123"))
+                self.assertFalse(codex.has_session("zzz"))
+                self.assertFalse(codex.has_session(""))
 
 
 if __name__ == "__main__":
