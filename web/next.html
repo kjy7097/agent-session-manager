@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Session Manager</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body data-show="view">
+
+<header class="top">
+  <a class="brand" href="#/"><span class="logo"></span><span class="brand-name">Session Manager</span></a>
+  <span class="grow"></span>
+  <div class="split">
+    <button class="btn" data-act="manager" data-i18n-title="전 머신을 총괄하는 매니저 세션 열기"><span>🎯</span> <span data-i18n="매니저">매니저</span></button>
+    <button class="btn" data-act="manager-menu" data-i18n-title="매니저 세션 초기화·삭제" aria-haspopup="menu">▾</button>
+  </div>
+  <button class="icon lg" data-act="settings" data-i18n-title="설정">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<aside id="rail">
+  <nav class="rail-nav">
+    <a class="navlink" data-tab="home" href="#/"><span data-i18n="지금">지금</span><span class="badge" hidden></span></a>
+    <a class="navlink" data-tab="search" href="#/search" data-i18n="검색">검색</a>
+  </nav>
+  <div class="rail-title" data-i18n="머신 · 폴더">머신 · 폴더</div>
+  <input class="field" id="rail-q" type="search" spellcheck="false" autocomplete="off" data-input="rail-filter"
+         data-i18n-ph="폴더 찾기" placeholder="폴더 찾기">
+  <div id="rail-tree"></div>
+</aside>
+
+<main id="view" data-view="home"></main>
+
+<nav class="tabs">
+  <a class="tab" data-tab="home" href="#/">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+    <span data-i18n="지금">지금</span><span class="badge" hidden></span></a>
+  <a class="tab" data-tab="browse" href="#/browse">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    <span data-i18n="폴더">폴더</span></a>
+  <a class="tab" data-tab="search" href="#/search">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <span data-i18n="검색">검색</span></a>
+</nav>
+
+<div id="toast" role="status"></div>
+<div class="overlay" id="busy"><div class="busy-box"><div class="spinner"></div><div id="busy-msg"></div></div></div>
+
+<!-- action menu -->
+<div class="sheet-bg" id="menu"><div class="sheet narrow">
+  <div class="menu-title" id="menu-title"></div>
+  <div id="menu-list"></div>
+</div></div>
+
+<!-- a session is ready but the browser would not open the tab -->
+<div class="sheet-bg" id="ready"><div class="sheet narrow">
+  <div class="sheet-head"><h3 data-i18n="세션이 준비됐습니다">세션이 준비됐습니다</h3></div>
+  <div class="sheet-body pad"><p class="note" data-i18n="브라우저가 새 탭을 막았습니다. 아래 버튼으로 여세요.">브라우저가 새 탭을 막았습니다. 아래 버튼으로 여세요.</p></div>
+  <div class="sheet-foot"><button class="btn" data-act="ready-close" data-i18n="닫기">닫기</button>
+    <a class="btn primary" id="ready-link" target="_blank" rel="noopener" data-act="ready-close" data-i18n="열기">열기</a></div>
+</div></div>
+
+<!-- a command the clipboard would not take -->
+<div class="sheet-bg" id="cmd"><div class="sheet">
+  <div class="sheet-head"><h3 data-i18n="아래 명령을 복사해 터미널에서 실행하세요">아래 명령을 복사해 터미널에서 실행하세요</h3></div>
+  <div class="sheet-body pad"><pre class="cmd" id="cmd-text"></pre></div>
+  <div class="sheet-foot"><button class="btn primary" data-act="cmd-close" data-i18n="닫기">닫기</button></div>
+</div></div>
+
+<!-- new session -->
+<div class="sheet-bg" id="newsess"><div class="sheet">
+  <div class="sheet-head"><div class="sheet-titles"><h3 data-i18n="새 세션">새 세션</h3><div class="sheet-sub" id="ns-where"></div></div>
+    <button class="icon" data-act="ns-cancel" data-i18n-title="닫기">✕</button></div>
+  <div class="sheet-body pad form">
+    <div class="seg" id="ns-agents" hidden>
+      <button data-act="ns-agent" data-agent="claude">Claude</button>
+      <button data-act="ns-agent" data-agent="codex">Codex</button>
+    </div>
+    <div id="ns-claude" class="form">
+      <label><span data-i18n="이름 (선택)">이름 (선택)</span>
+        <input class="field" id="ns-name" spellcheck="false" autocomplete="off" data-enter="ns-start" data-i18n-ph="비우면 자동으로 붙습니다" placeholder="비우면 자동으로 붙습니다"></label>
+      <div class="cols">
+        <label><span data-i18n="모델">모델</span><select class="field" id="ns-model"></select></label>
+        <label><span data-i18n="노력">노력</span><select class="field" id="ns-effort"></select></label>
+      </div>
+    </div>
+    <div id="ns-codex" class="form" hidden>
+      <label><span data-i18n="모델">모델</span><select class="field" id="ns-cxmodel">
+        <option value="" data-i18n="기본값 (config.toml)">기본값 (config.toml)</option>
+        <option value="gpt-5.5">gpt-5.5</option><option value="gpt-5.4">gpt-5.4</option>
+        <option value="gpt-5.4-mini">gpt-5.4-mini</option><option value="gpt-5.3-codex-spark">gpt-5.3-codex-spark</option></select></label>
+      <label><span data-i18n="첫 메시지">첫 메시지</span><textarea class="field" id="ns-first" rows="3"></textarea></label>
+    </div>
+  </div>
+  <div class="sheet-foot"><button class="btn" data-act="ns-cancel" data-i18n="취소">취소</button>
+    <button class="btn primary grow" data-act="ns-start" data-i18n="세션 시작">세션 시작</button></div>
+</div></div>
+
+<!-- where to start a new session -->
+<div class="sheet-bg" id="where"><div class="sheet">
+  <div class="sheet-head"><div class="sheet-titles"><h3 data-i18n="어느 폴더에서 시작할까요?">어느 폴더에서 시작할까요?</h3>
+      <div class="sheet-sub" data-i18n="목록에 없는 폴더는 폴더 화면의 ＋로 추가하세요.">목록에 없는 폴더는 폴더 화면의 ＋로 추가하세요.</div></div>
+    <button class="icon" data-act="where-cancel" data-i18n-title="닫기">✕</button></div>
+  <div class="sheet-body pad">
+    <input class="field" id="where-q" type="search" spellcheck="false" autocomplete="off" data-input="where-filter" data-i18n-ph="폴더 찾기" placeholder="폴더 찾기">
+    <div id="where-list" class="list"></div>
+  </div>
+</div></div>
+
+<!-- conversation -->
+<div class="sheet-bg" id="tx"><div class="sheet wide tall">
+  <div class="sheet-head"><div class="sheet-titles"><h3 id="tx-title"></h3><div class="sheet-sub" id="tx-where"></div><div class="sheet-sub" id="tx-count"></div></div>
+    <button class="icon" data-act="tx-close" data-i18n-title="닫기">✕</button></div>
+  <div class="sheet-body msgs" id="tx-body"></div>
+  <div class="sheet-foot col" id="tx-claude">
+    <div class="row" id="tx-opts"><select class="field" id="tx-model"></select><select class="field" id="tx-effort"></select></div>
+    <div class="row"><button class="btn" data-act="tx-more" data-i18n="더 보기">더 보기</button>
+      <button class="btn primary grow" id="tx-go" data-act="tx-go"></button></div>
+  </div>
+  <div class="sheet-foot col" id="tx-codex" hidden>
+    <div id="tx-attach" class="row wrap" hidden></div>
+    <div class="row">
+      <input type="file" id="tx-file" accept="image/*" multiple hidden>
+      <button class="icon" data-act="tx-attach" data-i18n-title="이미지 첨부">📎</button>
+      <input class="field grow" id="tx-input" data-enter="tx-send" data-i18n-ph="Codex에게 보낼 메시지" placeholder="Codex에게 보낼 메시지">
+      <button class="btn primary" data-act="tx-send" data-i18n="보내기">보내기</button>
+      <button class="icon" data-act="tx-more" data-i18n-title="더 보기">⋯</button>
+    </div>
+  </div>
+</div></div>
+
+<!-- herdr pane screen -->
+<div class="sheet-bg" id="hscr"><div class="sheet wide tall">
+  <div class="sheet-head"><div class="sheet-titles"><h3 id="hscr-title">herdr</h3>
+      <div class="sheet-sub" data-i18n="읽기 전용 화면입니다. 응답은 herdr에서 하세요.">읽기 전용 화면입니다. 응답은 herdr에서 하세요.</div></div>
+    <button class="icon" data-act="hscr-close" data-i18n-title="닫기">✕</button></div>
+  <pre class="sheet-body screen" id="hscr-text"></pre>
+  <div class="sheet-foot"><span class="grow"></span><button class="btn" data-act="hscr-reload" data-i18n="새로고침">새로고침</button></div>
+</div></div>
+
+<!-- folder browser -->
+<div class="sheet-bg" id="picker"><div class="sheet tall">
+  <div class="sheet-head"><h3 id="pk-title"></h3><button class="icon" data-act="pk-cancel" data-i18n-title="닫기">✕</button></div>
+  <div class="pk-top">
+    <div id="pk-move" hidden>
+      <label class="inline"><span data-i18n="옮길 머신">옮길 머신</span><select class="field" id="pk-machine" data-change="pk-machine"></select></label>
+      <p class="note" data-i18n="대상 머신에 같은 프로젝트 폴더가 있어야 합니다 (코드는 복사하지 않습니다). 다른 머신으로는 복사되어 원래 세션도 남고, 같은 머신의 다른 폴더로는 옮겨집니다.">대상 머신에 같은 프로젝트 폴더가 있어야 합니다 (코드는 복사하지 않습니다). 다른 머신으로는 복사되어 원래 세션도 남고, 같은 머신의 다른 폴더로는 옮겨집니다.</p>
+    </div>
+    <p class="note" id="pk-hint" hidden data-i18n="Codex 세션이 앱에 뜨려면 그 폴더를 Codex 데스크톱 앱에서도 프로젝트로 추가해야 합니다.">Codex 세션이 앱에 뜨려면 그 폴더를 Codex 데스크톱 앱에서도 프로젝트로 추가해야 합니다.</p>
+    <div class="crumbs" id="pk-crumbs"></div>
+  </div>
+  <div id="pk-codex" class="list" hidden></div>
+  <div class="pk-main"><div id="pk-drives" hidden></div><div class="sheet-body list" id="pk-list"></div></div>
+  <div class="sheet-foot col">
+    <div class="row"><input class="field grow" id="pk-path" spellcheck="false" autocomplete="off" data-enter="pk-typed" data-i18n-ph="또는 경로를 직접 입력" placeholder="또는 경로를 직접 입력">
+      <button class="btn" id="pk-typed" data-act="pk-typed"></button></div>
+    <div class="row"><code class="grow cur" id="pk-cur"></code><button class="btn primary" id="pk-here" data-act="pk-here"></button></div>
+  </div>
+</div></div>
+
+<!-- settings -->
+<div class="sheet-bg" id="settings"><div class="sheet">
+  <div class="sheet-head"><h3 data-i18n="설정">설정</h3><button class="icon" data-act="settings-close" data-i18n-title="닫기">✕</button></div>
+  <div class="sheet-body pad form">
+    <div class="group-title" data-i18n="새 세션 · 이어가기 기본값">새 세션 · 이어가기 기본값</div>
+    <div class="cols">
+      <label><span data-i18n="모델">모델</span><select class="field" id="set-model" data-change="set-model"></select></label>
+      <label><span data-i18n="노력">노력</span><select class="field" id="set-effort" data-change="set-effort"></select></label>
+    </div>
+    <div class="group-title" data-i18n="화면">화면</div>
+    <label><span data-i18n="언어">언어</span><select class="field" id="set-lang" data-change="set-lang">
+      <option value="ko">한국어</option><option value="en">English</option></select></label>
+    <label class="check"><input type="checkbox" id="set-codex" data-change="set-codex"><span data-i18n="Codex 세션도 표시 (목록이 느려질 수 있습니다)">Codex 세션도 표시 (목록이 느려질 수 있습니다)</span></label>
+    <div class="group-title" data-i18n="관리">관리</div>
+    <button class="btn block" data-act="accounts"><span>👤</span> <span data-i18n="클로드 계정">클로드 계정</span></button>
+    <button class="btn block" data-act="machine-add"><span>＋</span> <span data-i18n="머신 추가">머신 추가</span></button>
+    <a class="btn block" href="/classic"><span>↩</span> <span data-i18n="예전 화면 열기">예전 화면 열기</span></a>
+  </div>
+</div></div>
+
+<!-- add a machine -->
+<div class="sheet-bg" id="addm"><div class="sheet">
+  <div class="sheet-head"><h3 data-i18n="머신 추가">머신 추가</h3><button class="icon" data-act="addm-close" data-i18n-title="닫기">✕</button></div>
+  <div class="sheet-body pad form">
+    <p class="note" data-i18n="1. 새 컴퓨터에서 한 번 실행합니다 (SSH 키, OpenSSH, Python 준비). 누르면 복사됩니다.">1. 새 컴퓨터에서 한 번 실행합니다 (SSH 키, OpenSSH, Python 준비). 누르면 복사됩니다.</p>
+    <label><span data-i18n="Windows — 관리자 PowerShell">Windows — 관리자 PowerShell</span><button class="cmd" id="enroll-win" data-act="copy-cmd"></button></label>
+    <label><span data-i18n="Linux — 터미널">Linux — 터미널</span><button class="cmd" id="enroll-linux" data-act="copy-cmd"></button></label>
+    <p class="note" data-i18n="2. 아래 정보로 등록하면 자동으로 배포합니다.">2. 아래 정보로 등록하면 자동으로 배포합니다.</p>
+    <label><span data-i18n="이름">이름</span><input class="field" id="am-name" data-i18n-ph="예: 작업용 데스크탑" placeholder="예: 작업용 데스크탑"></label>
+    <label><span data-i18n="호스트/IP">호스트/IP</span><input class="field" id="am-host" spellcheck="false" autocapitalize="off" data-i18n-ph="예: 192.168.1.50 또는 Tailscale IP" placeholder="예: 192.168.1.50 또는 Tailscale IP"></label>
+    <div class="cols">
+      <label><span data-i18n="SSH 유저">SSH 유저</span><input class="field" id="am-user" spellcheck="false" autocapitalize="off"></label>
+      <label><span data-i18n="SSH 포트">SSH 포트</span><input class="field" id="am-port" inputmode="numeric" value="22"></label>
+    </div>
+  </div>
+  <div class="sheet-foot"><button class="btn" data-act="addm-close" data-i18n="취소">취소</button>
+    <button class="btn primary grow" data-act="addm-submit" data-i18n="등록 + 배포">등록 + 배포</button></div>
+</div></div>
+
+<!-- Claude accounts -->
+<div class="sheet-bg" id="acct"><div class="sheet tall">
+  <div class="sheet-head"><h3 data-i18n="클로드 계정">클로드 계정</h3><button class="icon" data-act="acct-close" data-i18n-title="닫기">✕</button></div>
+  <div class="sheet-body pad form">
+    <label class="inline"><span data-i18n="머신">머신</span><select class="field" id="acct-machine" data-change="acct-machine"></select></label>
+    <div id="acct-list"></div>
+    <div id="acct-org" class="form" hidden>
+      <div class="group-title" data-i18n="로그인할 조직">로그인할 조직</div>
+      <select class="field" id="acct-org-sel" data-change="acct-org-sel"></select>
+      <input class="field" id="acct-org-uuid" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000" hidden>
+      <button class="btn primary" data-act="acct-login-go" data-i18n="로그인 주소 받기">로그인 주소 받기</button>
+      <p class="note" data-i18n="처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.">처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.</p>
+    </div>
+    <div id="acct-login" class="form" hidden>
+      <p class="note" data-i18n="아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.">아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.</p>
+      <a id="acct-url" class="link-wrap" target="_blank" rel="noopener"></a>
+      <div class="row"><input class="field grow" id="acct-code" spellcheck="false" autocomplete="off" data-enter="acct-code" data-i18n-ph="여기에 코드 붙여넣기" placeholder="여기에 코드 붙여넣기">
+        <button class="btn primary" data-act="acct-code" data-i18n="확인">확인</button></div>
+    </div>
+    <div class="note" id="acct-msg"></div>
+  </div>
+  <div class="sheet-foot"><input class="field grow" id="acct-new" spellcheck="false" autocomplete="off" data-enter="acct-create" data-i18n-ph="새 계정 이름" placeholder="새 계정 이름">
+    <button class="btn" data-act="acct-create" data-i18n="＋ 추가">＋ 추가</button></div>
+</div></div>
+
+<!-- confirm / prompt (above every sheet) -->
+<div class="sheet-bg top-layer" id="dlg"><div class="sheet narrow center">
+  <div class="sheet-head"><h3 id="dlg-title"></h3></div>
+  <div class="sheet-body pad"><div id="dlg-msg"></div>
+    <div id="dlg-inwrap"><input class="field" id="dlg-input" spellcheck="false" autocomplete="off"></div></div>
+  <div class="sheet-foot"><button class="btn grow" data-act="dlg-cancel" data-i18n="취소">취소</button>
+    <button class="btn primary grow" id="dlg-ok" data-act="dlg-ok"></button></div>
+</div></div>
+
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

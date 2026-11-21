@@ -2,238 +2,1514 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
-<title>Session Manager</title>
-<link rel="stylesheet" href="/static/app.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Session Manager</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#e6edf3;
+          --muted:#8b949e; --accent:#d97757; --accent2:#388bfd; --ok:#3fb950; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:12px 18px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sp { margin-left:auto; }
+  .layout { display:grid; grid-template-columns:340px 1fr; height:calc(100vh - 53px); }
+  .sidebar { border-right:1px solid var(--border); overflow-y:auto; overflow-x:hidden; padding:10px; }
+  .main { overflow:auto; padding:18px 22px; }
+  button { background:var(--panel); color:var(--fg); border:1px solid var(--border); padding:7px 12px; border-radius:6px; cursor:pointer; font-size:13px; white-space:nowrap; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.ghost { background:transparent; padding:5px 9px; font-size:12px; }
+  button.danger:hover { border-color:#f85149; color:#f85149; }
+  .iconbtn { background:transparent; border:none; padding:3px 7px; font-size:15px; cursor:pointer; border-radius:5px; color:var(--muted); line-height:1; }
+  .iconbtn:hover { background:var(--bg); color:var(--fg); }
+  .iconbtn.del:hover { color:#f85149; }
+  .iconbtn.on { color:var(--accent); opacity:1; }
+  button.ghost.on { color:var(--accent); border-color:var(--accent); }
+  #mobile-back, #mobile-menu { display:none; }
+  .sec-title { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:4px 0 8px; }
+  .mgrbar { display:flex; gap:6px; align-items:center; margin:2px 0 12px; padding-bottom:12px; border-bottom:1px solid var(--border); }
+  .mgrbar .mgr-open { flex:1; text-align:left; }
+  .mgrbar .iconbtn { font-size:14px; padding:6px 8px; border:1px solid var(--border); }
+  .mgrbar .iconbtn:hover { border-color:var(--accent); color:var(--fg); }
+  .mgrbar .iconbtn.del:hover { border-color:#f85149; color:#f85149; }
+  .nodegrp { margin-bottom:14px; }
+  .nodehead { display:flex; align-items:center; gap:6px; padding:7px 6px 7px 9px; border-radius:7px; font-weight:600; }
+  /* the row carries a name, two or three tags and up to four buttons, in a
+     column the user can make narrow: the name gives way first, the tags shrink
+     to an ellipsis, and the buttons keep their size so they stay clickable */
+  .nodehead .nm { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .nodehead .badge { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .nodehead .badge.acct { max-width:120px; }
+  .nodehead .iconbtn { flex:0 0 auto; padding:3px 5px; }
+  .nodefolders { margin:4px 0 0 10px; padding-left:8px; border-left:1px solid var(--border); }
+  .nodefolders:not(.expanded) .folder.hidden { display:none; }
+  /* folder search: reveal collapsed rows, drop non-matches and empty machines */
+  #nodes.searching .nodefolders:not(.expanded) .folder.hidden:not(.nomatch) { display:flex; }
+  #nodes.searching .more { display:none; }
+  #nodes .folder.nomatch, #nodes .nodegrp.nomatch { display:none; }
+  .fsearch { position:relative; margin-bottom:10px; }
+  .fsearch .clear { position:absolute; right:6px; top:50%; transform:translateY(-50%);
+    background:none; border:0; color:var(--muted); cursor:pointer; font-size:15px;
+    line-height:1; padding:4px 6px; display:none; }
+  .fsearch.on .clear { display:block; }
+  .fsearch .searchbox { padding-right:30px; }
+  .badge.live.stopping { color:var(--muted); border-color:var(--border); }
+  .badge.acct { color:#b58cf0; border-color:#b58cf0; }
+  .badge.acct.stale { color:var(--accent2); border-color:var(--accent2); }
+  .gpath { font-size:11px; color:var(--muted); margin:10px 0 -6px 2px; word-break:break-all; }
+  .ghead { font-size:13px; font-weight:600; color:var(--muted); letter-spacing:.02em;
+    margin-top:14px; padding:7px 8px; border-radius:7px; display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  .ghead.clickable { cursor:pointer; }
+  .ghead.clickable:hover { background:var(--panel); }
+  .gcaret { display:inline-block; transition:transform .12s; flex:0 0 auto; }
+  .gmachine.open > .ghead .gcaret { transform:rotate(90deg); }
+  .gmachine:not(.open) > .gbody { display:none; }
+  .folder { display:flex; align-items:center; gap:6px; padding:6px 6px 6px 9px; border-radius:6px; cursor:pointer; }
+  .folder:hover { background:var(--panel); }
+  .folder.active { background:var(--panel); border-left:2px solid var(--accent); }
+  .folder .fcol { flex:1; min-width:0; }
+  .folder .path { font-size:13px; display:flex; align-items:center; gap:4px; }
+  .folder .path .pname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .folder .path .badge, .folder .path .livecount { flex:0 0 auto; }
+  .folder .meta { font-size:11px; color:var(--muted); }
+  .folder .tools { display:flex; gap:2px; opacity:0; }
+  .folder:hover .tools, .folder.active .tools { opacity:1; }
+  .livecount { display:inline-block; font-size:10px; font-weight:700; color:#fff; background:#f85149; border-radius:999px; padding:1px 7px; margin-left:6px; vertical-align:middle; animation:pulse 1.8s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(248,81,73,.6)} 70%{box-shadow:0 0 0 5px rgba(248,81,73,0)} 100%{box-shadow:0 0 0 0 rgba(248,81,73,0)} }
+  .more { position:sticky; bottom:0; z-index:1; font-size:12px; color:var(--accent2); cursor:pointer; padding:6px 10px; background:var(--bg); border-top:1px solid var(--border); }
+  .more:hover { text-decoration:underline; }
+  .session { border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:10px; background:var(--panel); }
+  .session .row1 { display:flex; align-items:center; gap:8px; }
+  .session .title { font-weight:600; flex:1; }
+  .session .sub { font-size:12px; color:var(--muted); margin-top:3px; }
+  .session .snippet { font-size:12px; margin-top:6px; padding:6px 9px; background:var(--bg); border-radius:6px; border:1px solid var(--border); color:#c9d1d9; }
+  .badge { display:inline-block; font-size:10px; padding:2px 7px; border-radius:999px; border:1px solid var(--border); color:var(--muted); white-space:nowrap; }
+  .badge.rc { color:var(--accent); border-color:var(--accent); }
+  .badge.live { color:var(--ok); border-color:var(--ok); }
+  .badge.node { color:var(--accent2); border-color:var(--accent2); }
+  .badge.herdr { color:var(--muted); }
+  .badge.herdr.blocked { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .badge.herdr.click { cursor:pointer; }
+  .hpanes { margin:4px 0 0 10px; padding-left:8px; border-left:1px solid var(--border); }
+  .hpane { display:flex; align-items:center; gap:6px; padding:5px 6px 5px 9px; border-radius:6px; cursor:pointer; font-size:12px; min-width:0; }
+  .hpane:hover { background:var(--bg); }
+  .hpane .hcwd { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .hscreen { margin:0; padding:12px 18px; overflow:auto; flex:1; font-family:ui-monospace,monospace; font-size:12px; line-height:1.35; white-space:pre; background:var(--bg); }
+  .actions { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; }
+  .searchbox { width:100%; background:var(--bg); border:1px solid var(--border); color:var(--fg); padding:8px 10px; border-radius:6px; font-size:13px; }
+  .cmd { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:9px 11px; font-family:ui-monospace,monospace; font-size:12px; word-break:break-all; cursor:pointer; color:var(--accent2); }
+  .cmd:hover { border-color:var(--accent); }
+  #addm label { color:var(--muted); font-size:12px; }
+  .empty { color:var(--muted); padding:30px 0; text-align:center; }
+  .empty.sm { padding:8px 4px; text-align:left; font-size:12px; }
+  a { color:var(--accent2); }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:10; padding:12px; }
+  .modal-bg.show { display:flex; }
+  .modal { background:var(--panel); border:1px solid var(--border); border-radius:12px; width:min(560px,96vw); max-height:84vh; display:flex; flex-direction:column; }
+  .modal.wide { width:min(720px,96vw); }
+  .modal h3 { margin:0; padding:14px 18px; border-bottom:1px solid var(--border); font-size:14px; }
+  .crumbs { padding:10px 18px; font-size:12px; color:var(--muted); word-break:break-all; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .crumbs code { color:var(--fg); }
+  .dirlist { overflow:auto; padding:6px 10px; flex:1; min-height:160px; }
+  .direntry { padding:10px 12px; border-radius:6px; cursor:pointer; display:flex; gap:8px; align-items:center; }
+  .direntry:hover { background:var(--bg); }
+  .direntry .dotg { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  .fileentry { padding:5px 12px; display:flex; gap:8px; align-items:center; color:var(--muted); font-size:12px; }
+  .fileentry .fsize { font-size:11px; color:var(--muted); opacity:.8; }
+  .pk-direct { padding:10px 18px; border-top:1px solid var(--border); display:flex; gap:6px; }
+  .pk-direct input { flex:1; background:var(--bg); border:1px solid var(--border); color:var(--fg); padding:8px 10px; border-radius:6px; font-size:13px; }
+  .modal-foot { padding:12px 18px; border-top:1px solid var(--border); display:flex; gap:8px; align-items:center; }
+  .modal-foot .cur { flex:1; font-size:12px; color:var(--muted); word-break:break-all; }
+  .msgs { overflow:auto; padding:14px 18px; flex:1; }
+  .msg { margin-bottom:12px; }
+  .msg .who { font-size:11px; color:var(--muted); margin-bottom:2px; }
+  .msg .bubble { white-space:pre-wrap; word-break:break-word; padding:8px 11px; border-radius:8px; border:1px solid var(--border); font-size:13px; }
+  .msg.user .bubble { background:var(--bg); } .msg.assistant .bubble { background:#1b2330; }
+  .msg.user .who { color:var(--accent2); } .msg.assistant .who { color:var(--accent); }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--border); padding:10px 16px; border-radius:8px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:80vw; z-index:20; }
+  #toast.show { opacity:1; }
+  @media (max-width:760px){
+    /* the header holds a title, four controls and two icon buttons; at this
+       width they have to be allowed onto a second line rather than pushing the
+       page sideways */
+    header { padding:10px 10px; gap:6px; row-gap:8px; }
+    header h1 { font-size:13px; flex:1 1 auto; min-width:0; }
+    header button { padding:6px 8px; font-size:12px; }
+    header select { max-width:88px; font-size:11px; }
+    .sp { margin-left:0; flex-basis:100%; height:0; }   /* break the line here */
+    .layout { height:auto; min-height:calc(100vh - 53px); }
+    .layout { grid-template-columns:1fr; }
+    .sidebar { display:none; border-right:none; }
+    .main { display:none; }
+    body.nav .sidebar { display:block; }
+    body.content .main { display:block; }
+    #mobile-back { display:inline-block; }
+    #mobile-menu { display:inline-block; }
+    button, .direntry, .folder { min-height:38px; }
+    .actions button { flex:1 1 auto; }
+  }
+  .who .rw{ background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px;padding:0 4px;margin-left:6px;opacity:.45;line-height:1; }
+  .who .rw:hover{ opacity:1;color:var(--fg); }
+  @keyframes csmspin{to{transform:rotate(360deg)}}
+</style>
 </head>
-<body data-show="view">
-
-<header class="top">
-  <a class="brand" href="#/"><span class="logo"></span><span class="brand-name">Session Manager</span></a>
-  <span class="grow"></span>
-  <div class="split">
-    <button class="btn" data-act="manager" data-i18n-title="전 머신을 총괄하는 매니저 세션 열기"><span>🎯</span> <span data-i18n="매니저">매니저</span></button>
-    <button class="btn" data-act="manager-menu" data-i18n-title="매니저 세션 초기화·삭제" aria-haspopup="menu">▾</button>
-  </div>
-  <button class="icon lg" data-act="settings" data-i18n-title="설정">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-  </button>
+<body class="nav content">
+<header>
+  <button class="ghost" id="mobile-back" onclick="showNav()" data-i18n="← 노드">← 노드</button>
+  <h1>🟧 Agent Session Manager</h1>
+  <span class="sp"></span>
+  <button class="ghost" onclick="openAddMachine()" data-i18n="＋ 머신">＋ 머신</button>
+  <button class="ghost" id="acctbtn" onclick="openAccounts()" data-i18n-title="클로드 계정 전환">👤</button>
+  <select id="defmodel" class="ghost" onchange="saveDefModel(this.value)" title="기본 모델 (새 세션·이어가기에 적용)" style="background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 6px;font-size:12px;max-width:110px"></select>
+  <select id="defeffort" class="ghost" onchange="setDefaultEffort(this.value)" title="기본 노력 (새 세션·이어가기에 적용)" style="background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 6px;font-size:12px;max-width:110px"></select>
+  <button class="ghost" id="langbtn" onclick="setLang(LANG==='ko'?'en':'ko')" title="Language">🌐</button>
+  <button class="ghost" onclick="loadRegistry()">↻</button>
 </header>
-
-<aside id="rail">
-  <nav class="rail-nav">
-    <a class="navlink" data-tab="home" href="#/"><span data-i18n="지금">지금</span><span class="badge" hidden></span></a>
-    <a class="navlink" data-tab="search" href="#/search" data-i18n="검색">검색</a>
-  </nav>
-  <div class="rail-title" data-i18n="머신 · 폴더">머신 · 폴더</div>
-  <input class="field" id="rail-q" type="search" spellcheck="false" autocomplete="off" data-input="rail-filter"
-         data-i18n-ph="폴더 찾기" placeholder="폴더 찾기">
-  <div id="rail-tree"></div>
-</aside>
-
-<main id="view" data-view="home"></main>
-
-<nav class="tabs">
-  <a class="tab" data-tab="home" href="#/">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
-    <span data-i18n="지금">지금</span><span class="badge" hidden></span></a>
-  <a class="tab" data-tab="browse" href="#/browse">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-    <span data-i18n="폴더">폴더</span></a>
-  <a class="tab" data-tab="search" href="#/search">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <span data-i18n="검색">검색</span></a>
-</nav>
-
-<div id="toast" role="status"></div>
-<div class="overlay" id="busy"><div class="busy-box"><div class="spinner"></div><div id="busy-msg"></div></div></div>
-
-<!-- action menu -->
-<div class="sheet-bg" id="menu"><div class="sheet narrow">
-  <div class="menu-title" id="menu-title"></div>
-  <div id="menu-list"></div>
-</div></div>
-
-<!-- a session is ready but the browser would not open the tab -->
-<div class="sheet-bg" id="ready"><div class="sheet narrow">
-  <div class="sheet-head"><h3 data-i18n="세션이 준비됐습니다">세션이 준비됐습니다</h3></div>
-  <div class="sheet-body pad"><p class="note" data-i18n="브라우저가 새 탭을 막았습니다. 아래 버튼으로 여세요.">브라우저가 새 탭을 막았습니다. 아래 버튼으로 여세요.</p></div>
-  <div class="sheet-foot"><button class="btn" data-act="ready-close" data-i18n="닫기">닫기</button>
-    <a class="btn primary" id="ready-link" target="_blank" rel="noopener" data-act="ready-close" data-i18n="열기">열기</a></div>
-</div></div>
-
-<!-- a command the clipboard would not take -->
-<div class="sheet-bg" id="cmd"><div class="sheet">
-  <div class="sheet-head"><h3 data-i18n="아래 명령을 복사해 터미널에서 실행하세요">아래 명령을 복사해 터미널에서 실행하세요</h3></div>
-  <div class="sheet-body pad"><pre class="cmd" id="cmd-text"></pre></div>
-  <div class="sheet-foot"><button class="btn primary" data-act="cmd-close" data-i18n="닫기">닫기</button></div>
-</div></div>
-
-<!-- new session -->
-<div class="sheet-bg" id="newsess"><div class="sheet">
-  <div class="sheet-head"><div class="sheet-titles"><h3 data-i18n="새 세션">새 세션</h3><div class="sheet-sub" id="ns-where"></div></div>
-    <button class="icon" data-act="ns-cancel" data-i18n-title="닫기">✕</button></div>
-  <div class="sheet-body pad form">
-    <div class="seg" id="ns-agents" hidden>
-      <button data-act="ns-agent" data-agent="claude">Claude</button>
-      <button data-act="ns-agent" data-agent="codex">Codex</button>
+<div class="layout">
+  <div class="sidebar">
+    <div class="mgrbar">
+      <button class="primary mgr-open" onclick="openManager()" data-i18n="🎯 매니저 세션 열기" data-i18n-title="전 머신을 총괄하는 매니저 세션 열기">🎯 매니저 세션 열기</button>
+      <button class="iconbtn" onclick="openManager(true)" data-i18n-title="초기화 — 세션 종료 후 새로 시작">♻️</button>
+      <button class="iconbtn del" onclick="deleteManager()" data-i18n-title="삭제 — 매니저 세션 기록 삭제">🗑</button>
     </div>
-    <div id="ns-claude" class="form">
-      <label><span data-i18n="이름 (선택)">이름 (선택)</span>
-        <input class="field" id="ns-name" spellcheck="false" autocomplete="off" data-enter="ns-start" data-i18n-ph="비우면 자동으로 붙습니다" placeholder="비우면 자동으로 붙습니다"></label>
-      <div class="cols">
-        <label><span data-i18n="모델">모델</span><select class="field" id="ns-model"></select></label>
-        <label><span data-i18n="노력">노력</span><select class="field" id="ns-effort"></select></label>
+    <div class="sec-title" data-i18n="노드 / 폴더">노드 / 폴더</div>
+    <div class="fsearch" id="fsearch">
+      <input class="searchbox" id="fq" spellcheck="false" autocomplete="off"
+             data-i18n-ph="🔎 폴더 검색 · Enter로 전체 세션 검색" placeholder="🔎 폴더 검색 · Enter로 전체 세션 검색"
+             oninput="filterFolders(this.value)"
+             onkeydown="if(event.key==='Escape'){this.value='';filterFolders('');}
+                        else if(event.key==='Enter'){searchAllSessions(this.value);}">
+      <button class="clear" data-i18n-title="지우기" title="지우기" onclick="document.getElementById('fq').value='';filterFolders('')">✕</button>
+    </div>
+    <div id="nodes"></div>
+  </div>
+  <div class="main" id="main">
+    <div class="empty">노드의 폴더를 고르세요. 폴더 추가는 각 PC 옆 <b>＋</b>, 새 세션은 폴더 안에서.</div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<div class="modal-bg" id="addm" onclick="if(event.target.id==='addm')closeAddM()">
+  <div class="modal">
+    <h3 data-i18n="머신 추가">머신 추가</h3>
+    <div style="padding:14px 18px;font-size:13px;line-height:1.6">
+      <div style="color:var(--muted);margin-bottom:6px" data-i18n="새 컴퓨터에서 1회 실행 (SSH키·OpenSSH·Python 준비):">새 컴퓨터에서 1회 실행 (SSH키·OpenSSH·Python 준비):</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="🪟 Windows — 관리자 PowerShell:">🪟 Windows — 관리자 PowerShell:</div>
+      <div class="cmd" id="enroll-cmd" onclick="copyCmd(this)" title="클릭해서 복사"></div>
+      <div style="font-size:12px;color:var(--muted);margin:8px 0 3px" data-i18n="🐧 Linux — 터미널 (sudo 비번 입력):">🐧 Linux — 터미널 (sudo 비번 입력):</div>
+      <div class="cmd" id="enroll-cmd-linux" onclick="copyCmd(this)" title="클릭해서 복사"></div>
+      <div style="margin:10px 0 4px;color:var(--muted)" data-i18n="그 다음 아래 정보로 등록 → 자동 배포 (OS 자동 감지):">그 다음 아래 정보로 등록 → 자동 배포 (OS 자동 감지):</div>
+      <div style="display:grid;grid-template-columns:90px 1fr;gap:8px;align-items:center">
+        <label data-i18n="닉네임">닉네임</label><input id="am-name" class="searchbox" data-i18n-ph="예: 작업용 데스크탑" placeholder="예: 작업용 데스크탑">
+        <label data-i18n="호스트/IP">호스트/IP</label><input id="am-host" class="searchbox" data-i18n-ph="예: 192.168.1.50 또는 tailscale IP" placeholder="예: 192.168.1.50 또는 tailscale IP">
+        <label data-i18n="SSH 유저">SSH 유저</label><input id="am-user" class="searchbox" data-i18n-ph="예: alice" placeholder="예: alice">
+        <label data-i18n="SSH 포트">SSH 포트</label><input id="am-port" class="searchbox" value="22">
       </div>
     </div>
-    <div id="ns-codex" class="form" hidden>
-      <label><span data-i18n="모델">모델</span><select class="field" id="ns-cxmodel">
+    <div class="modal-foot"><span class="sp" style="flex:1"></span>
+      <button onclick="closeAddM()" data-i18n="취소">취소</button>
+      <button class="primary" onclick="submitAddM()">등록 + 배포</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="tx" onclick="if(event.target.id==='tx')closeTx()">
+  <div class="modal wide">
+    <h3 id="tx-title" data-i18n="대화 미리보기">대화 미리보기</h3>
+    <div class="msgs" id="tx-body"></div>
+    <div class="modal-foot" id="tx-foot-claude"><div class="cur" id="tx-meta"></div>
+      <select id="tx-model" style="background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px;max-width:110px;font-size:12px"></select>
+      <select id="tx-effort" style="background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px;max-width:110px;font-size:12px"></select>
+      <button class="ghost" onclick="handoff('codex')" data-i18n="🟢 Codex로 전환" title="이 대화를 Codex 새 세션으로 이어갑니다">🟢 Codex로 전환</button>
+      <button onclick="closeTx()" data-i18n="닫기">닫기</button>
+      <button onclick="txResume(false)" data-i18n="이어가기">이어가기</button>
+      <button class="ghost" onclick="txResume(true)">Fork</button></div>
+    <div id="tx-attach" style="display:none;padding:4px 18px;font-size:12px;color:var(--muted)"></div>
+    <div class="modal-foot" id="tx-foot-codex" style="display:none">
+      <input type="file" id="tx-file" accept="image/*" multiple style="display:none" onchange="for(const f of this.files)attachImage(f);this.value=''">
+      <button class="ghost" onclick="$('#tx-file').click()" data-i18n-title="이미지 첨부 (또는 입력창에 붙여넣기)" title="이미지 첨부">📎</button>
+      <input id="tx-input" class="searchbox" style="flex:1" data-i18n-ph="🟢 Codex 메시지… (이미지 붙여넣기 가능, Enter 전송)" placeholder="🟢 Codex 메시지… (이미지 붙여넣기 가능, Enter 전송)"
+             onkeydown="if(event.key==='Enter')txSend()"
+             onpaste="for(const it of (event.clipboardData||{}).items||[]){if(it.type.startsWith('image/')){attachImage(it.getAsFile());event.preventDefault();}}">
+      <button class="primary" onclick="txSend()" data-i18n="보내기">보내기</button>
+      <button class="ghost" onclick="openTerm(TX.mid,TX.cwd,TX.sessionId);closeTx()" title="터미널에서 인터랙티브로 이어가기" data-i18n="⌨ 터미널">⌨ 터미널</button>
+      <button class="ghost" onclick="handoff('claude')" data-i18n="🟧 Claude로 전환" title="이 대화를 Claude 새 세션으로">🟧 Claude로 전환</button>
+      <button onclick="closeTx()" data-i18n="닫기">닫기</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="hscr" onclick="if(event.target.id==='hscr')closeHerdrScreen()">
+  <div class="modal wide">
+    <h3 id="hscr-title">herdr</h3>
+    <pre class="hscreen" id="hscr-text"></pre>
+    <div class="modal-foot"><span class="cur" id="hscr-note" style="flex:1;font-size:12px;color:var(--muted)"></span>
+      <button onclick="reloadHerdrScreen()" data-i18n="새로고침">새로고침</button>
+      <button onclick="closeHerdrScreen()" data-i18n="닫기">닫기</button></div>
+  </div>
+</div>
+<div class="modal-bg" id="acct" onclick="if(event.target.id==='acct')closeAccounts()">
+  <div class="modal" style="width:min(560px,96vw)">
+    <h3 data-i18n="클로드 계정">클로드 계정</h3>
+    <div style="display:flex;align-items:center;gap:8px;padding:12px 18px 0">
+      <span style="font-size:12px;color:var(--muted);flex:0 0 auto" data-i18n="머신">머신</span>
+      <select id="acct-machine" onchange="openAccounts(this.value)"
+              style="flex:1;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:8px;font-size:13px"></select>
+    </div>
+    <div id="acct-list" style="padding:12px 18px"></div>
+    <div id="acct-org" style="display:none;padding:0 18px 12px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="로그인할 조직">로그인할 조직</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <select id="acct-org-sel" onchange="acctOrgSel()" style="flex:1;min-width:180px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:8px"></select>
+        <input id="acct-org-uuid" class="searchbox" style="flex:1;min-width:180px;display:none" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000">
+        <button class="primary" onclick="acctLoginGo()" data-i18n="로그인 주소 받기">로그인 주소 받기</button>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-top:6px" data-i18n="처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.">처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.</div>
+    </div>
+    <div id="acct-login" style="display:none;padding:0 18px 12px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.">아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.</div>
+      <a id="acct-url" target="_blank" rel="noopener" style="display:block;font-size:11px;word-break:break-all;color:var(--accent2);margin-bottom:8px"></a>
+      <div style="display:flex;gap:8px">
+        <input id="acct-code" class="searchbox" style="flex:1" spellcheck="false" data-i18n-ph="여기에 코드 붙여넣기" placeholder="여기에 코드 붙여넣기"
+               onkeydown="if(event.key==='Enter')acctSubmitCode()">
+        <button class="primary" onclick="acctSubmitCode()" data-i18n="확인">확인</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="cur" id="acct-msg"></span>
+      <input id="acct-new" class="searchbox" style="flex:0 0 130px" spellcheck="false" data-i18n-ph="새 계정 이름" placeholder="새 계정 이름">
+      <button onclick="acctCreate()" data-i18n="＋ 추가">＋ 추가</button>
+      <button class="ghost" onclick="closeAccounts()" data-i18n="닫기">닫기</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="agpick" onclick="if(event.target.id==='agpick')$('#agpick').classList.remove('show')">
+  <div class="modal" style="width:min(360px,94vw)">
+    <h3 id="ag-title" data-i18n="새 세션 — 에이전트 선택">새 세션 — 에이전트 선택</h3>
+    <div id="ag-path" style="font-size:12px;color:var(--muted);padding:0 2px 8px;word-break:break-all"></div>
+    <!-- step 1: 에이전트 선택 -->
+    <div id="ag-step1" style="padding:18px;display:flex;gap:10px">
+      <button class="primary" style="flex:1;padding:18px;font-size:15px" onclick="agPick('claude')">🟧 Claude</button>
+      <button class="primary" style="flex:1;padding:18px;font-size:15px;background:#10a37f;border-color:#10a37f" onclick="agPick('codex')">🟢 Codex</button>
+    </div>
+    <!-- step 2: 모델 선택 + 시작 -->
+    <div id="ag-step2" style="display:none;padding:16px 18px">
+      <div id="ag-claude-row" style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+        <span style="font-size:13px;color:var(--muted);flex:0 0 auto" data-i18n="모델">모델</span>
+        <select id="ag-model" style="flex:1;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:9px"></select>
+        <select id="ag-effort" style="flex:1;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:9px"></select>
+      </div>
+      <div id="ag-codex-row" style="display:none;align-items:center;gap:8px;margin-bottom:14px">
+        <span style="font-size:13px;color:var(--muted);flex:0 0 auto" data-i18n="모델">모델</span>
+        <select id="ag-cxmodel" style="flex:1;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:9px">
         <option value="" data-i18n="기본값 (config.toml)">기본값 (config.toml)</option>
-        <option value="gpt-5.5">gpt-5.5</option><option value="gpt-5.4">gpt-5.4</option>
-        <option value="gpt-5.4-mini">gpt-5.4-mini</option><option value="gpt-5.3-codex-spark">gpt-5.3-codex-spark</option></select></label>
-      <label><span data-i18n="첫 메시지">첫 메시지</span><textarea class="field" id="ns-first" rows="3"></textarea></label>
+        <option value="gpt-5.5">gpt-5.5</option>
+        <option value="gpt-5.4">gpt-5.4</option>
+        <option value="gpt-5.4-mini">gpt-5.4-mini</option>
+        <option value="gpt-5.3-codex-spark">gpt-5.3-codex-spark</option>
+      </select>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="ghost" style="flex:0 0 auto" onclick="agBack()" data-i18n="← 뒤로">← 뒤로</button>
+        <button class="primary" id="ag-start" style="flex:1;padding:12px" onclick="agStart()" data-i18n="세션 시작">세션 시작</button>
+      </div>
     </div>
   </div>
-  <div class="sheet-foot"><button class="btn" data-act="ns-cancel" data-i18n="취소">취소</button>
-    <button class="btn primary grow" data-act="ns-start" data-i18n="세션 시작">세션 시작</button></div>
-</div></div>
+</div>
 
-<!-- where to start a new session -->
-<div class="sheet-bg" id="where"><div class="sheet">
-  <div class="sheet-head"><div class="sheet-titles"><h3 data-i18n="어느 폴더에서 시작할까요?">어느 폴더에서 시작할까요?</h3>
-      <div class="sheet-sub" data-i18n="목록에 없는 폴더는 폴더 화면의 ＋로 추가하세요.">목록에 없는 폴더는 폴더 화면의 ＋로 추가하세요.</div></div>
-    <button class="icon" data-act="where-cancel" data-i18n-title="닫기">✕</button></div>
-  <div class="sheet-body pad">
-    <input class="field" id="where-q" type="search" spellcheck="false" autocomplete="off" data-input="where-filter" data-i18n-ph="폴더 찾기" placeholder="폴더 찾기">
-    <div id="where-list" class="list"></div>
+<div id="loading" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.55);align-items:center;justify-content:center">
+  <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:26px 32px;text-align:center;max-width:80vw">
+    <div style="width:30px;height:30px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;margin:0 auto 14px;animation:csmspin 0.8s linear infinite"></div>
+    <div id="loading-msg" style="color:var(--fg);font-size:14px;line-height:1.5"></div>
   </div>
-</div></div>
+</div>
 
-<!-- conversation -->
-<div class="sheet-bg" id="tx"><div class="sheet wide tall">
-  <div class="sheet-head"><div class="sheet-titles"><h3 id="tx-title"></h3><div class="sheet-sub" id="tx-where"></div><div class="sheet-sub" id="tx-count"></div></div>
-    <button class="icon" data-act="tx-close" data-i18n-title="닫기">✕</button></div>
-  <div class="sheet-body msgs" id="tx-body"></div>
-  <div class="sheet-foot col" id="tx-claude">
-    <div class="row" id="tx-opts"><select class="field" id="tx-model"></select><select class="field" id="tx-effort"></select></div>
-    <div class="row"><button class="btn" data-act="tx-more" data-i18n="더 보기">더 보기</button>
-      <button class="btn primary grow" id="tx-go" data-act="tx-go"></button></div>
-  </div>
-  <div class="sheet-foot col" id="tx-codex" hidden>
-    <div id="tx-attach" class="row wrap" hidden></div>
-    <div class="row">
-      <input type="file" id="tx-file" accept="image/*" multiple hidden>
-      <button class="icon" data-act="tx-attach" data-i18n-title="이미지 첨부">📎</button>
-      <input class="field grow" id="tx-input" data-enter="tx-send" data-i18n-ph="Codex에게 보낼 메시지" placeholder="Codex에게 보낼 메시지">
-      <button class="btn primary" data-act="tx-send" data-i18n="보내기">보내기</button>
-      <button class="icon" data-act="tx-more" data-i18n-title="더 보기">⋯</button>
-    </div>
-  </div>
-</div></div>
-
-<!-- herdr pane screen -->
-<div class="sheet-bg" id="hscr"><div class="sheet wide tall">
-  <div class="sheet-head"><div class="sheet-titles"><h3 id="hscr-title">herdr</h3>
-      <div class="sheet-sub" data-i18n="읽기 전용 화면입니다. 응답은 herdr에서 하세요.">읽기 전용 화면입니다. 응답은 herdr에서 하세요.</div></div>
-    <button class="icon" data-act="hscr-close" data-i18n-title="닫기">✕</button></div>
-  <pre class="sheet-body screen" id="hscr-text"></pre>
-  <div class="sheet-foot"><span class="grow"></span><button class="btn" data-act="hscr-reload" data-i18n="새로고침">새로고침</button></div>
-</div></div>
-
-<!-- folder browser -->
-<div class="sheet-bg" id="picker"><div class="sheet tall">
-  <div class="sheet-head"><h3 id="pk-title"></h3><button class="icon" data-act="pk-cancel" data-i18n-title="닫기">✕</button></div>
-  <div class="pk-top">
-    <div id="pk-move" hidden>
-      <label class="inline"><span data-i18n="옮길 머신">옮길 머신</span><select class="field" id="pk-machine" data-change="pk-machine"></select></label>
-      <p class="note" data-i18n="대상 머신에 같은 프로젝트 폴더가 있어야 합니다 (코드는 복사하지 않습니다). 다른 머신으로는 복사되어 원래 세션도 남고, 같은 머신의 다른 폴더로는 옮겨집니다.">대상 머신에 같은 프로젝트 폴더가 있어야 합니다 (코드는 복사하지 않습니다). 다른 머신으로는 복사되어 원래 세션도 남고, 같은 머신의 다른 폴더로는 옮겨집니다.</p>
-    </div>
-    <p class="note" id="pk-hint" hidden data-i18n="Codex 세션이 앱에 뜨려면 그 폴더를 Codex 데스크톱 앱에서도 프로젝트로 추가해야 합니다.">Codex 세션이 앱에 뜨려면 그 폴더를 Codex 데스크톱 앱에서도 프로젝트로 추가해야 합니다.</p>
+<div class="modal-bg" id="picker" onclick="if(event.target.id==='picker')closePicker()">
+  <div class="modal">
+    <h3 id="pk-title">폴더 추가</h3>
+    <div id="pk-move" style="display:none;font-size:12px;color:var(--muted);padding:2px 2px 8px;line-height:1.5">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><span data-i18n="옮길 머신">옮길 머신</span>
+        <select id="pk-machine" onchange="pkSwitchMachine(this.value)" style="background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:4px 6px"></select></div>
+      <div data-i18n="대상 머신에 같은 프로젝트 폴더가 있어야 합니다 (코드는 복사하지 않습니다). 다른 머신으로는 복사되어 원래 세션도 그대로 남고, 같은 머신의 다른 폴더로는 옮겨집니다.">대상 머신에 같은 프로젝트 폴더가 있어야 합니다 (코드는 복사하지 않습니다). 다른 머신으로는 복사되어 원래 세션도 그대로 남고, 같은 머신의 다른 폴더로는 옮겨집니다.</div></div>
+    <div id="pk-hint" style="font-size:11px;color:var(--muted);padding:2px 2px 6px;line-height:1.5" data-i18n="🟢 Codex 세션이 앱에 뜨려면, 그 폴더를 Codex 데스크톱 앱에서도 프로젝트로 추가해야 합니다. 아래 목록엔 Codex 세션이 있는 폴더만 뜨고, Codex 세션이 없는 폴더는 직접 고르세요.">🟢 Codex 세션이 앱에 뜨려면, 그 폴더를 Codex 데스크톱 앱에서도 프로젝트로 추가해야 합니다. 아래 목록엔 Codex 세션이 있는 폴더만 뜨고, Codex 세션이 없는 폴더는 직접 고르세요.</div>
     <div class="crumbs" id="pk-crumbs"></div>
-  </div>
-  <div id="pk-codex" class="list" hidden></div>
-  <div class="pk-main"><div id="pk-drives" hidden></div><div class="sheet-body list" id="pk-list"></div></div>
-  <div class="sheet-foot col">
-    <div class="row"><input class="field grow" id="pk-path" spellcheck="false" autocomplete="off" data-enter="pk-typed" data-i18n-ph="또는 경로를 직접 입력" placeholder="또는 경로를 직접 입력">
-      <button class="btn" id="pk-typed" data-act="pk-typed"></button></div>
-    <div class="row"><code class="grow cur" id="pk-cur"></code><button class="btn primary" id="pk-here" data-act="pk-here"></button></div>
-  </div>
-</div></div>
-
-<!-- settings -->
-<div class="sheet-bg" id="settings"><div class="sheet">
-  <div class="sheet-head"><h3 data-i18n="설정">설정</h3><button class="icon" data-act="settings-close" data-i18n-title="닫기">✕</button></div>
-  <div class="sheet-body pad form">
-    <div class="group-title" data-i18n="새 세션 · 이어가기 기본값">새 세션 · 이어가기 기본값</div>
-    <div class="cols">
-      <label><span data-i18n="모델">모델</span><select class="field" id="set-model" data-change="set-model"></select></label>
-      <label><span data-i18n="노력">노력</span><select class="field" id="set-effort" data-change="set-effort"></select></label>
+    <div id="pk-codex" style="display:none;padding:8px 4px;border-bottom:1px solid var(--border);max-height:168px;overflow:auto;flex:0 0 auto"></div>
+    <div style="display:flex;min-height:160px;flex:1;overflow:hidden">
+      <div id="pk-drives" style="display:none;flex:0 0 86px;border-right:1px solid var(--border);overflow:auto;padding:6px 4px"></div>
+      <div class="dirlist" id="pk-list" style="flex:1"></div>
     </div>
-    <div class="group-title" data-i18n="화면">화면</div>
-    <label><span data-i18n="언어">언어</span><select class="field" id="set-lang" data-change="set-lang">
-      <option value="ko">한국어</option><option value="en">English</option></select></label>
-    <label class="check"><input type="checkbox" id="set-codex" data-change="set-codex"><span data-i18n="Codex 세션도 표시 (목록이 느려질 수 있습니다)">Codex 세션도 표시 (목록이 느려질 수 있습니다)</span></label>
-    <div class="group-title" data-i18n="관리">관리</div>
-    <button class="btn block" data-act="accounts"><span>👤</span> <span data-i18n="클로드 계정">클로드 계정</span></button>
-    <button class="btn block" data-act="machine-add"><span>＋</span> <span data-i18n="머신 추가">머신 추가</span></button>
-    <a class="btn block" href="/classic"><span>↩</span> <span data-i18n="예전 화면 열기">예전 화면 열기</span></a>
-  </div>
-</div></div>
-
-<!-- add a machine -->
-<div class="sheet-bg" id="addm"><div class="sheet">
-  <div class="sheet-head"><h3 data-i18n="머신 추가">머신 추가</h3><button class="icon" data-act="addm-close" data-i18n-title="닫기">✕</button></div>
-  <div class="sheet-body pad form">
-    <p class="note" data-i18n="1. 새 컴퓨터에서 한 번 실행합니다 (SSH 키, OpenSSH, Python 준비). 누르면 복사됩니다.">1. 새 컴퓨터에서 한 번 실행합니다 (SSH 키, OpenSSH, Python 준비). 누르면 복사됩니다.</p>
-    <label><span data-i18n="Windows — 관리자 PowerShell">Windows — 관리자 PowerShell</span><button class="cmd" id="enroll-win" data-act="copy-cmd"></button></label>
-    <label><span data-i18n="Linux — 터미널">Linux — 터미널</span><button class="cmd" id="enroll-linux" data-act="copy-cmd"></button></label>
-    <p class="note" data-i18n="2. 아래 정보로 등록하면 자동으로 배포합니다.">2. 아래 정보로 등록하면 자동으로 배포합니다.</p>
-    <label><span data-i18n="이름">이름</span><input class="field" id="am-name" data-i18n-ph="예: 작업용 데스크탑" placeholder="예: 작업용 데스크탑"></label>
-    <label><span data-i18n="호스트/IP">호스트/IP</span><input class="field" id="am-host" spellcheck="false" autocapitalize="off" data-i18n-ph="예: 192.168.1.50 또는 Tailscale IP" placeholder="예: 192.168.1.50 또는 Tailscale IP"></label>
-    <div class="cols">
-      <label><span data-i18n="SSH 유저">SSH 유저</span><input class="field" id="am-user" spellcheck="false" autocapitalize="off"></label>
-      <label><span data-i18n="SSH 포트">SSH 포트</span><input class="field" id="am-port" inputmode="numeric" value="22"></label>
+    <div class="pk-direct">
+      <input id="pk-path" data-i18n-ph="또는 경로 직접 입력 후 Enter" placeholder="또는 경로 직접 입력 후 Enter" spellcheck="false" onkeydown="if(event.key==='Enter')pickTyped()">
+      <button id="pk-typed-btn" onclick="pickTyped()" data-i18n="추가">추가</button>
     </div>
+    <div class="modal-foot"><div class="cur"><span data-i18n="선택:">선택:</span> <code id="pk-cur"></code></div>
+      <button onclick="closePicker()" data-i18n="취소">취소</button>
+      <button class="primary" id="pk-here-btn" onclick="pickHere()" data-i18n="＋ 이 폴더 추가">＋ 이 폴더 추가</button></div>
   </div>
-  <div class="sheet-foot"><button class="btn" data-act="addm-close" data-i18n="취소">취소</button>
-    <button class="btn primary grow" data-act="addm-submit" data-i18n="등록 + 배포">등록 + 배포</button></div>
-</div></div>
+</div>
 
-<!-- Claude accounts -->
-<div class="sheet-bg" id="acct"><div class="sheet tall">
-  <div class="sheet-head"><h3 data-i18n="클로드 계정">클로드 계정</h3><button class="icon" data-act="acct-close" data-i18n-title="닫기">✕</button></div>
-  <div class="sheet-body pad form">
-    <label class="inline"><span data-i18n="머신">머신</span><select class="field" id="acct-machine" data-change="acct-machine"></select></label>
-    <div id="acct-list"></div>
-    <div id="acct-org" class="form" hidden>
-      <div class="group-title" data-i18n="로그인할 조직">로그인할 조직</div>
-      <select class="field" id="acct-org-sel" data-change="acct-org-sel"></select>
-      <input class="field" id="acct-org-uuid" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000" hidden>
-      <button class="btn primary" data-act="acct-login-go" data-i18n="로그인 주소 받기">로그인 주소 받기</button>
-      <p class="note" data-i18n="처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.">처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.</p>
-    </div>
-    <div id="acct-login" class="form" hidden>
-      <p class="note" data-i18n="아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.">아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.</p>
-      <a id="acct-url" class="link-wrap" target="_blank" rel="noopener"></a>
-      <div class="row"><input class="field grow" id="acct-code" spellcheck="false" autocomplete="off" data-enter="acct-code" data-i18n-ph="여기에 코드 붙여넣기" placeholder="여기에 코드 붙여넣기">
-        <button class="btn primary" data-act="acct-code" data-i18n="확인">확인</button></div>
-    </div>
-    <div class="note" id="acct-msg"></div>
+<div class="modal-bg" id="dlg" onclick="if(event.target.id==='dlg')dlgCancel()">
+  <div class="modal" style="width:min(440px,94vw)">
+    <h3 id="dlg-title">확인</h3>
+    <div style="padding:16px 18px;white-space:pre-wrap;word-break:break-word" id="dlg-msg"></div>
+    <div id="dlg-inwrap" style="padding:0 18px 8px"><input id="dlg-input" class="searchbox" spellcheck="false"></div>
+    <div class="modal-foot"><span class="sp" style="flex:1"></span>
+      <button onclick="dlgCancel()">취소</button>
+      <button class="primary" id="dlg-ok" onclick="dlgOk()">확인</button></div>
   </div>
-  <div class="sheet-foot"><input class="field grow" id="acct-new" spellcheck="false" autocomplete="off" data-enter="acct-create" data-i18n-ph="새 계정 이름" placeholder="새 계정 이름">
-    <button class="btn" data-act="acct-create" data-i18n="＋ 추가">＋ 추가</button></div>
-</div></div>
+</div>
 
-<!-- confirm / prompt (above every sheet) -->
-<div class="sheet-bg top-layer" id="dlg"><div class="sheet narrow center">
-  <div class="sheet-head"><h3 id="dlg-title"></h3></div>
-  <div class="sheet-body pad"><div id="dlg-msg"></div>
-    <div id="dlg-inwrap"><input class="field" id="dlg-input" spellcheck="false" autocomplete="off"></div></div>
-  <div class="sheet-foot"><button class="btn grow" data-act="dlg-cancel" data-i18n="취소">취소</button>
-    <button class="btn primary grow" id="dlg-ok" data-act="dlg-ok"></button></div>
-</div></div>
+<script>
+// ---- i18n (ko/en). Korean source strings are the keys; t() falls back to ko. ----
+let LANG=localStorage.getItem("csm.lang")||"en";  // default: English (toggle persists)
+const EN={
+"🎯 매니저 세션 열기":"🎯 Open manager session",
+"전 머신을 총괄하는 매니저 세션 열기":"Open the manager session (oversees all machines)",
+"초기화 — 세션 종료 후 새로 시작":"Reset — end the session and start fresh",
+"삭제 — 매니저 세션 기록 삭제":"Delete — remove the manager session history",
+"노드 / 폴더":"Nodes / Folders","＋ 머신":"＋ Machine","← 노드":"← Nodes",
+"머신 추가":"Add machine",
+"새 컴퓨터에서 1회 실행 (SSH키·OpenSSH·Python 준비):":"Run once on the new computer (sets up SSH key · OpenSSH · Python):",
+"🪟 Windows — 관리자 PowerShell:":"🪟 Windows — elevated PowerShell:",
+"🐧 Linux — 터미널 (sudo 비번 입력):":"🐧 Linux — terminal (sudo will prompt):",
+"그 다음 아래 정보로 등록 → 자동 배포 (OS 자동 감지):":"Then register with the details below → auto-deploy (OS auto-detected):",
+"닉네임":"Nickname","호스트/IP":"Host/IP","SSH 유저":"SSH user","SSH 포트":"SSH port",
+"예: 작업용 데스크탑":"e.g. work desktop","예: 192.168.1.50 또는 tailscale IP":"e.g. 192.168.1.50 or tailscale IP","예: alice":"e.g. alice",
+"취소":"Cancel","등록 + 배포":"Register + deploy","클릭해서 복사":"Click to copy",
+"폴더 추가":"Add folder","또는 경로 직접 입력 후 Enter":"or type a path and press Enter","추가":"Add",
+"선택:":"Selected:","＋ 이 폴더 추가":"＋ Add this folder","⬆ 상위":"⬆ Up","🏠 홈":"🏠 Home","드라이브":"Drives",
+"하위 폴더 없음":"No subfolders","이 폴더에 파일이 없습니다":"No files in this folder","세션 있음":"Has sessions",
+"대화 미리보기":"Conversation preview","닫기":"Close","이어가기":"Resume","보내기":"Send",
+"이미지 첨부 (또는 입력창에 붙여넣기)":"Attach image (or paste into the input)",
+"🟢 Codex 메시지… (이미지 붙여넣기 가능, Enter 전송)":"🟢 Message Codex… (paste images, Enter to send)",
+"🟢 Codex 응답 대기 중… (최대 몇 분)":"🟢 Waiting for Codex… (may take minutes)",
+"새 세션 — 에이전트 선택":"New session — choose agent",
+"＋ 새 세션":"＋ New session","🔎 이 폴더에서 세션 검색 (제목·대화 내용)":"🔎 Search sessions in this folder (title · content)",
+"불러오는 중…":"Loading…","🔎 검색 중…":"🔎 Searching…","검색 결과 없음":"No results",
+"세션이 없습니다. ＋ 새 세션으로 시작하세요.":"No sessions yet. Start one with ＋ New session.",
+"개 메시지":" messages","처리 중…":"Working…",
+"🟢 Codex 세션 생성 중… 응답까지 최대 1~2분 (앱에도 뜹니다)":"🟢 Creating Codex session… up to 1-2 min for the reply (also appears in the app)","모델":"Model","← 뒤로":"← Back","세션 시작":"Start session","새 Codex 세션":"New Codex session","새 Claude 세션":"New Claude session",
+"🟢 Codex 세션이 앱에 뜨려면, 그 폴더를 Codex 데스크톱 앱에서도 프로젝트로 추가해야 합니다. 아래 목록엔 Codex 세션이 있는 폴더만 뜨고, Codex 세션이 없는 폴더는 직접 고르세요.":"🟢 For a Codex session to show in the app, add that folder as a project in the Codex desktop app too. The list below shows only folders that already have Codex sessions; pick a folder without one yourself.","Codex 세션 있음 (앱에 표시됨)":"Has Codex sessions (shown in the app)","세션":"sessions","Codex 프로젝트 (클릭해서 추가)":"Codex projects (click to add)","🟢 새 Codex 세션 — 첫 메시지:":"🟢 New Codex session — first message:",
+"Codex 세션 생성 중… (앱에도 뜹니다)":"Creating Codex session… (also appears in the app)",
+"Codex 세션 생성됨":"Codex session created","⌨ 터미널":"⌨ Terminal","📋 터미널 명령 복사됨 — 터미널에 붙여넣으세요":"📋 Terminal command copied — paste it into your terminal","아래 명령을 복사해 터미널에서 실행:":"Copy this command and run it in your terminal:","터미널에서 이어가기 (SSH 명령 복사)":"Continue in a terminal (copy SSH command)","터미널에서 인터랙티브로 이어가기":"Continue interactively in a terminal","열기":"Open","👁 미리보기":"👁 Preview","Fork":"Fork","삭제":"Delete","■ 종료":"■ Stop","💬 대화":"💬 Chat",
+"📌 고정":"📌 Pin","📌 고정됨":"📌 Pinned","상단 고정":"Pin to top","상단 고정 해제":"Unpin from top",
+"폴더 없음 — ＋로 추가":"No folders — add with ＋",
+ "🔎 폴더 검색 · Enter로 전체 세션 검색":"🔎 Filter folders · Enter to search all sessions","지우기":"Clear","🔎 전체 세션 검색":"🔎 Search all sessions","닫기":"Close","검색 중…":"Searching…","머신":"machines","건":"","일부만":"partial","결과가 많아 일부만 표시합니다":"Too many matches — showing the most recent","검색할 수 있는 머신이 없습니다":"No reachable machines","종료 중…":"stopping…","이 머신 새로고침":"Refresh this machine","🟧 이미 실행 중인 세션에 연결하는 중…":"🟧 Attaching to the session that is already running…","🟧 큰 대화를 불러오는 중… ":"🟧 Loading a large conversation… ","초":"s","이 머신이 쓰는 계정":"Account this machine uses","이 세션의 계정":"This session's account","이 세션은 다른 계정으로 실행됐습니다":"Started under a different account","종료하고 현재 계정으로 다시 열기":"Stop and reopen under the current account","(으)로 전환":"","이 세션을 종료하고 현재 계정으로 다시 열까요?":"Stop this session and reopen it under the current account?","실행 중인 이 세션을 종료할까요?":"Stop this running session?","종료 실패: ":"Could not stop: ","클로드 계정":"Claude accounts","클로드 계정 전환":"Switch Claude account","로그인 안 됨":"not signed in","사용 중":"in use","사용":"Use","로그인":"Sign in","다시 로그인":"Sign in again","머신 기본":"machine default","계정 없음":"No accounts","새 계정 이름":"New account name","머신":"Machine","로그인할 조직":"Organization to sign in to","원격 제어 막힘":"Remote Control blocked","이 조직은 원격 제어를 막아 두어 이 매니저로 세션을 열 수 없습니다":"This organization blocks Remote Control, so this manager cannot open sessions with it","로그인 대기가 끊겼습니다 — 새 주소를 받아 다시 로그인해 주세요.":"That sign-in is no longer waiting — get a new link and sign in again.","로그인 대기가 끝났습니다 (시간 초과 또는 에이전트 재시작) — 새 주소를 받아 다시 로그인해 주세요.":"That sign-in expired (timeout or agent restart) — get a new link and sign in again.","코드가 틀렸거나 만료됐습니다. 로그인 주소를 다시 받아 주세요.":"The code was wrong or has expired. Get a new sign-in link.","로그인 주소 받기":"Get sign-in link","브라우저에서 선택":"Choose in the browser","조직 ID 직접 입력…":"Enter organization ID…","지금 조직: ":"Current organization: ","다시 로그인 / 조직 변경":"Sign in again / change org","처음 쓰는 조직은 '브라우저에서 선택'으로 한 번 로그인하면 다음부터 목록에 나옵니다.":"Sign in once with 'Choose in the browser' and that organization joins this list.","＋ 추가":"＋ Add","이름을 입력하세요":"Enter a name","만드는 중…":"Creating…","계정 전환됨: ":"Switched to: ","이 계정을 삭제할까요? 세션 기록은 공유라 지워지지 않습니다.":"Delete this account? Session history is shared and is not deleted.","로그인 주소를 받는 중…":"Getting the sign-in link…","아래 주소를 열어 로그인한 뒤, 받은 코드를 붙여넣으세요.":"Open the link, sign in, then paste the code you get back.","여기에 코드 붙여넣기":"Paste the code here","확인":"Submit","브라우저에서 로그인한 뒤 코드를 붙여넣으세요":"Sign in in the browser, then paste the code","코드를 붙여넣으세요":"Paste the code","확인 중…":"Checking…","로그인 완료":"Signed in","모두 펼치기":"Expand all","모두 접기":"Collapse all","노드의 폴더를 고르세요.":"Pick a folder.","📌 추가됨":"📌 added","더보기":"Show more","접기":"Show less","herdr 에이전트":"herdr agents","응답 대기":"waiting for you","작업 중":"working","대기":"idle","완료":"done","새로고침":"Refresh","herdr 화면 (읽기 전용) — 응답은 herdr에서 하세요":"herdr screen (read-only) — answer in herdr","화면을 읽지 못했습니다: ":"Could not read the screen: ",
+"이 폴더 세션 전체 삭제":"Delete all sessions in this folder","목록에서 제거(핀 해제)":"Remove from list (unpin)","머신 제거":"Remove machine",
+"에이전트 없음":"no agent","개":"","　":" ",
+"이 세션을 삭제할까요? 되돌릴 수 없습니다.":"Delete this session? This cannot be undone.",
+"실행 중인 세션은 먼저 '종료' 후 삭제하세요":"Stop the running session before deleting",
+"삭제됨":"Deleted","삭제 거부: ":"Delete refused: ","오류: ":"Error: ","실패: ":"Failed: ",
+"폴더 추가됨":"Folder added","이름 변경됨":"Renamed","제거됨":"Removed",
+"매니저 세션 여는 중… (전 머신 총괄)":"Opening manager session…","매니저 세션 초기화 중…":"Resetting manager session…",
+"매니저 세션 초기화됨":"Manager session reset","매니저 세션(기존) 열림":"Manager session (existing) opened","매니저 세션 시작됨":"Manager session started",
+"현재 매니저 세션을 종료하고 새 세션으로 초기화할까요?":"End the current manager session and start a fresh one?",
+"매니저 세션을 삭제할까요? (대화 기록 삭제)":"Delete the manager session? (clears its history)",
+"매니저 세션 삭제 중…":"Deleting manager session…","매니저 세션 삭제됨":"Manager session deleted",
+"이미지 업로드 중…":"Uploading image…","업로드 실패: ":"Upload failed: ","이미지 첨부됨":"Image attached",
+"(이미지)":"(image)","첨부한 이미지를 봐줘":"Please look at the attached image",
+"🧑 나":"🧑 You",
+"터미널":"Terminal","터미널 세션 여는 중…":"Opening terminal session…",
+"🖥 이 맥에 터미널 창이 열렸습니다 (원격은 SSH)":"🖥 Terminal window opened on this mac (remote via SSH)",
+"명령을 클립보드에 복사했습니다 — 터미널에 붙여넣으세요":"Command copied — paste it into your terminal","모델 (Codex)":"Model (Codex)","기본값 (config.toml)":"default (config.toml)",
+"터미널에서 인터랙티브로 이어가기 (SSH)":"Continue interactively in your terminal (SSH)",
+"복사됨! 터미널에 붙여넣으세요:":"Copied! Paste into your terminal:",
+"아래 명령을 복사해 터미널에서 실행:":"Copy this command and run it in your terminal:",
+"모델 (Claude)":"Model (Claude)","기본값":"Default","모델: 머신 설정":"Model: machine default",
+ "노력: 머신 설정":"Effort: machine default","기본 노력 저장됨: ":"Default effort saved: ","노력":"Effort",
+"기본 모델 저장됨: ":"Default model saved: ","머신 설정":"machine default",
+"🟢 Codex로 전환":"🟢 Switch to Codex","🟧 Claude로 전환":"🟧 Switch to Claude",
+"여기서 되감아 새 세션으로 이어가기":"Rewind to here — branch a new session from this point",
+"이 시점으로 되감아 새 세션을 만듭니다. 진행할까요?":"Rewind to this point and start a NEW session from here. Proceed?",
+"이 대화를 다른 모델의 새 세션으로 이어갑니다. 진행할까요?":"Continue this conversation in a NEW session of the other agent. Proceed?",
+"되감는 중… (선택 시점까지 맥락 이전 + 새 세션)":"Rewinding… (carrying context up to here into a new session)",
+"모델 전환 중… (맥락 이전 + 새 세션)":"Switching model… (carrying context into a new session)",
+"완료 — 새 Codex 세션":"Done — new Codex session","완료 — 새 Claude 세션 (새 탭)":"Done — new Claude session (new tab)",
+"🟢 새 Codex 세션 — 첫 메시지:":"🟢 New Codex session — first message:",
+"Codex 세션 생성 중… (응답까지 잠시)":"Starting Codex session… (takes a moment)","Codex 세션 생성됨":"Codex session started",
+"이 폴더의 파일":"Files in this folder","개 중 ":" total, showing ","개 표시":"","총 ":"",
+"실행 중인 세션은":"Stop running sessions first",
+"⇄ 옮기기":"⇄ Move","다른 머신에 복사하거나 다른 폴더로 옮겨서 이어가기":"Copy to another machine, or move to another folder, and continue there",
+"세션 옮기기":"Move session","옮길 머신":"Machine","(같은 머신)":"(same machine)","→ 여기로 옮기기":"→ Move here","옮기기":"Move",
+"대상 머신에 같은 프로젝트 폴더가 있어야 합니다 (코드는 복사하지 않습니다). 다른 머신으로는 복사되어 원래 세션도 그대로 남고, 같은 머신의 다른 폴더로는 옮겨집니다.":"The project folder must already exist on the target machine (code is not copied). To another machine the session is copied and the original stays; to another folder on the same machine it is moved.",
+"같은 폴더입니다":"That is the same folder","옮긴 뒤 대상 머신에서 바로 이어갑니다.":"It will be continued on the target machine right after.",
+"대상 머신에 복사한 뒤 바로 이어갑니다. 원래 세션도 그대로 남습니다.":"It is copied to the target machine and continued there. The original stays as it is.",
+"세션 옮기는 중…":"Moving session…","확인 중":"checking","폴더 옮기는 중":"moving","묶는 중":"packing","가져오는 중":"fetching","보내는 중":"sending","정리 중":"tidying up",
+"옮겼습니다 — 이어가는 중":"Moved — continuing","복사했습니다 — 이어가는 중":"Copied — continuing"
+};
+const t=s=>LANG==="en"?(EN[s]!==undefined?EN[s]:s):s;
+function applyStatic(){
+  document.querySelectorAll("[data-i18n]").forEach(e=>e.textContent=t(e.dataset.i18n));
+  document.querySelectorAll("[data-i18n-ph]").forEach(e=>e.placeholder=t(e.dataset.i18nPh));
+  document.querySelectorAll("[data-i18n-title]").forEach(e=>e.title=t(e.dataset.i18nTitle));
+  const lb=document.getElementById("langbtn"); if(lb) lb.textContent=LANG==="ko"?"🌐 KO":"🌐 EN";
+}
+let DEFMODEL="", DEFEFFORT="high";
+// Codex sessions are hidden unless ui.showCodex is set: listing them makes the
+// agent read every rollout on the machine on every folder click, and here those
+// are mostly one-shot `codex exec` calls (482 of 518), not conversations.
+let SHOW_CODEX = false;
+const cx = () => SHOW_CODEX ? "" : "codex=0";
+const withCx = path => { const q = cx(); return q ? path + (path.includes("?") ? "&" : "?") + q : path; };   // effort: claude's own default runs hot for long sessions
+function modelOpts(sel,cur){
+  if(!sel) return;
+  const d=t("기본값")+(DEFMODEL?` (${DEFMODEL})`:"");
+  sel.innerHTML=`<option value="">${d}</option><option value="fable">Fable 5.1</option><option value="opus">Opus 5.5</option><option value="sonnet">Sonnet 4.6</option><option value="haiku">Haiku 4.5</option>`;
+  sel.value=cur||"";
+}
+const EFFORTS=["low","medium","high","xhigh","max"];
+function effortOpts(sel, prefix){
+  if(!sel) return;
+  sel.innerHTML=`<option value="">${prefix}${t("노력: 머신 설정")}</option>`+
+    EFFORTS.map(e=>`<option value="${e}">${prefix}${e}</option>`).join("");
+}
+async function setDefaultEffort(v){
+  DEFEFFORT=v;
+  try{ await fetch("/api/prefs",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({defaultEffort:v})});
+       toast(t("기본 노력 저장됨: ")+(v||t("머신 설정")));
+  }catch(e){ toast(t("오류: ")+e.message); }
+  fillModelSelects();
+}
+function fillModelSelects(){
+  const he=document.getElementById("defeffort");
+  if(he){ effortOpts(he,"⚙ "); he.value=DEFEFFORT; }
+  effortOpts(document.getElementById("ag-effort"),"");
+  effortOpts(document.getElementById("tx-effort"),"");
+  const ae=document.getElementById("ag-effort"); if(ae) ae.value=DEFEFFORT;
+  const te=document.getElementById("tx-effort"); if(te) te.value=DEFEFFORT;
+  const h=document.getElementById("defmodel");
+  if(h){ h.innerHTML=`<option value="">⚙ ${t("모델: 머신 설정")}</option><option value="fable">⚙ Fable 5.1</option><option value="opus">⚙ Opus 5.5</option><option value="sonnet">⚙ Sonnet 4.6</option><option value="haiku">⚙ Haiku 4.5</option>`; h.value=DEFMODEL; }
+  modelOpts(document.getElementById("ag-model"));
+  modelOpts(document.getElementById("tx-model"));
+}
+async function saveDefModel(v){
+  DEFMODEL=v;
+  try{await fetch("/api/prefs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({defaultModel:v})});toast(t("기본 모델 저장됨: ")+(v||t("머신 설정")));}catch(e){toast(t("오류: ")+e.message);}
+  fillModelSelects();
+}
+async function initLang(){
+  try{const r=await(await fetch("/api/prefs")).json();
+    if(r.ui&&r.ui.lang){LANG=r.ui.lang;localStorage.setItem("csm.lang",LANG);}
+    if(r.ui&&r.ui.defaultModel!==undefined) DEFMODEL=r.ui.defaultModel||"";
+    if(r.ui&&r.ui.defaultEffort!==undefined) DEFEFFORT=r.ui.defaultEffort||"";
+    if(r.ui&&r.ui.showCodex!==undefined) SHOW_CODEX=!!r.ui.showCodex;
+  }catch(e){}
+  applyStatic(); fillModelSelects();
+}
+async function setLang(l){
+  LANG=l; localStorage.setItem("csm.lang",l);
+  try{await fetch("/api/prefs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lang:l})});}catch(e){}
+  location.reload();
+}
 
-<script type="module" src="/static/js/main.js"></script>
+const $ = s => document.querySelector(s);
+// in-app dialog (replaces native prompt/confirm)
+let _dlgRes=null, _dlgPrompt=false;
+function uiConfirm(msg,title){ return new Promise(r=>_openDlg(title||"확인",msg,false,r)); }
+function uiPrompt(msg,def,title){ return new Promise(r=>_openDlg(title||"입력",msg,true,r,def)); }
+function _openDlg(title,msg,isPrompt,res,def){
+  _dlgRes=res; _dlgPrompt=isPrompt;
+  $("#dlg-title").textContent=title; $("#dlg-msg").textContent=msg;
+  $("#dlg-inwrap").style.display=isPrompt?"block":"none";
+  const inp=$("#dlg-input"); inp.value=def||"";
+  $("#dlg").classList.add("show");
+  if(isPrompt) setTimeout(()=>{inp.focus();inp.select();},40);
+}
+function _dlgClose(v){ $("#dlg").classList.remove("show"); const cb=_dlgRes; _dlgRes=null; if(cb) cb(v); }
+function dlgCancel(){ _dlgClose(_dlgPrompt?null:false); }
+function dlgOk(){ _dlgClose(_dlgPrompt?$("#dlg-input").value:true); }
+document.addEventListener("keydown",e=>{ if(!$("#dlg").classList.contains("show"))return;
+  if(e.key==="Enter"){e.preventDefault();dlgOk();} if(e.key==="Escape")dlgCancel(); });
+let MACHINES=[], FOLDER=null, FOLDER_MACHINE=null, PK_MID=null, PK_PATH=null, TX=null;
+const mById = id => MACHINES.find(m=>m.id===id)||{};
+const osIcon = os => os==="windows"?"🖥️":os==="macos"?"🍎":os==="linux"?"🐧":"💻";
+const shortModel = m => (m||"").replace(/^claude-/,"").replace(/-\d{8}$/,"");
+function termCmd(m,cwd,sid,agent){
+  const r=(agent==="claude")?(sid?`claude --remote-control --resume ${sid}`:"claude --remote-control"):(sid?`codex resume ${sid}`:"codex");
+  // ssh 정보(원격 host 또는 self의 tailnet sshHost)가 있으면 ssh 포함 — 어느 PC에서든 붙여넣게
+  const host=(m.host&&m.host!=="localhost")?m.host:(m.sshHost||"");
+  if(!m.sshUser||!host) return `cd "${cwd}" && ${r}`;
+  const port=(m.sshPort&&m.sshPort!==22)?` -p ${m.sshPort}`:"";
+  if(m.os==="windows") return `ssh -t${port} ${m.sshUser}@${host} "cd /d \"${cwd}\" && ${r}"`;
+  return `ssh -tt${port} ${m.sshUser}@${host} 'bash -lc "cd \"${cwd}\" && exec ${r}"'`;
+}
+async function copyTermCmd(mid,cwd,sid,agent){
+  const m=mById(mid); if(!m) return;
+  const cmd=termCmd(m,cwd,sid,agent);
+  let ok=false;
+  try{ await navigator.clipboard.writeText(cmd); ok=true; }catch(e){
+    try{ const ta=document.createElement("textarea"); ta.value=cmd; document.body.appendChild(ta); ta.select(); ok=document.execCommand("copy"); ta.remove(); }catch(e2){}
+  }
+  if(ok) toast(t("📋 터미널 명령 복사됨 — 터미널에 붙여넣으세요")); else await uiPrompt(t("아래 명령을 복사해 터미널에서 실행:"),cmd);
+}
+async function openTerm(mid,cwd,sid,model){
+  toast(t("터미널 세션 여는 중…"));
+  try{
+    const r=await(await fetch("/api/terminal",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({mid,cwd,sessionId:sid||"",model:model||""})})).json();
+    if(r.ok){ toast(t("🖥 이 맥에 터미널 창이 열렸습니다 (원격은 SSH)")); return; }
+    // fallback (e.g. control couldn't open Terminal): copy the command
+    const cmd=r.cmd||termCmd(mById(mid)||{},cwd,sid);
+    try{ const ta=document.createElement("textarea"); ta.value=cmd; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }catch(e){}
+    toast(t("명령을 클립보드에 복사했습니다 — 터미널에 붙여넣으세요"));
+  }catch(e){ toast(t("오류: ")+e.message); }
+}
+const cssid = id => id.replace(/[^a-zA-Z0-9_-]/g,"_");
+const fkey = (mid,cwd)=>mid+""+cwd;
+const isMobile = ()=>window.matchMedia("(max-width:760px)").matches;
+function showNav(){ document.body.classList.remove("content"); document.body.classList.add("nav"); }
+function showContent(){ if(isMobile()){ document.body.classList.remove("nav"); document.body.classList.add("content"); } }
+function toast(m,ms=2800){ const t=$("#toast"); t.textContent=m; t.classList.add("show"); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("show"),ms); }
+const sleep = ms=>new Promise(r=>setTimeout(r,ms));
+const esc = s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtSize = b=>(b==null?"":b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KB":b<1073741824?(b/1048576).toFixed(1)+" MB":(b/1073741824).toFixed(1)+" GB");
+const shortPath = p=>{ const a=(p||"").split(/[\\/]/).filter(Boolean); return a.length>2?"…/"+a.slice(-2).join("/"):p; };
+
+// pinned folders per machine (localStorage)
+const pins = mid=>{ try{return JSON.parse(localStorage.getItem("csm.pins."+mid)||"[]")}catch(e){return[]} };
+const setPins = (mid,a)=>localStorage.setItem("csm.pins."+mid, JSON.stringify([...new Set(a)]));
+// "pin to top" — folders (per machine) and sessions (global), localStorage
+const topF = mid=>{ try{return new Set(JSON.parse(localStorage.getItem("csm.topf."+mid)||"[]"))}catch(e){return new Set()} };
+function toggleTopFolder(mid,cwd){ const s=topF(mid); s.has(cwd)?s.delete(cwd):s.add(cwd); localStorage.setItem("csm.topf."+mid,JSON.stringify([...s])); loadNodeFolders(mById(mid)); }
+const topS = ()=>{ try{return new Set(JSON.parse(localStorage.getItem("csm.tops")||"[]"))}catch(e){return new Set()} };
+function toggleTopSession(mid,cwd,sid){ const s=topS(); s.has(sid)?s.delete(sid):s.add(sid); localStorage.setItem("csm.tops",JSON.stringify([...s])); const q=$("#ssearch"); loadSessionList(mid,cwd,q?q.value:""); }
+const addPin = (mid,cwd)=>setPins(mid,[...pins(mid),cwd]);
+const removePin = (mid,cwd)=>setPins(mid, pins(mid).filter(p=>p!==cwd));
+
+async function apiM(mid, path, opts){
+  const r = await fetch(`/api/m/${mid}/${path}`, opts);
+  const txt = await r.text(); let j; try{ j=JSON.parse(txt);}catch(e){ j={error:txt||r.statusText}; }
+  if(!r.ok && j.error) throw new Error(j.error);
+  return j;
+}
+
+async function loadRegistry(){
+  try{ MACHINES=(await (await fetch("/api/machines")).json()).machines; }
+  catch(e){ $("#nodes").innerHTML=`<div class="empty sm">레지스트리 로드 실패</div>`; return; }
+  renderSidebar();
+}
+function renderSidebar(){
+  const host=$("#nodes"); host.innerHTML="";
+  for(const m of MACHINES){
+    const status = !m.online?`<span class="badge">offline</span>` : m.agentReady?`<span class="badge live">agent</span>`:`<span class="badge">에이전트 없음</span>`;
+    // Shown even when it is the machine's own login: "which account is this
+    // machine on" should never be answered by an absence.
+    const acctTag = (m.online&&m.agentReady&&ACTIVE_ACCT[m.id]!==undefined)
+      ? `<span class="badge acct" title="${t("이 머신이 쓰는 계정")}">👤 ${esc(acctLabel(ACTIVE_ACCT[m.id]))}</span>` : "";
+    const mj=JSON.stringify(m.id), nmj=JSON.stringify(m.name);
+    const plus = (m.online&&m.agentReady)?`<button class="iconbtn" title="이 PC에 폴더 추가" onclick='openPicker(${mj})'>＋</button>`:"";
+    const ref = (m.online&&m.agentReady)?`<button class="iconbtn" title="${t("이 머신 새로고침")}" onclick='refreshMachine(${mj},this)'>↻</button>`:"";
+    const ren = `<button class="iconbtn" title="이름 변경" onclick='renameMachine(${mj},${nmj})'>✎</button>`;
+    const rem = m.is_self?"":`<button class="iconbtn del" title="머신 제거" onclick='removeMachine(${mj},${nmj})'>✕</button>`;
+    const g=document.createElement("div"); g.className="nodegrp";
+    g.innerHTML=`<div class="nodehead"><span>${osIcon(m.os)}</span><span class="nm">${esc(m.name)}</span>${status}${acctTag}<span class="hdbadge" id="hd-${cssid(m.id)}"></span>${ref}${plus}${ren}${rem}</div>
+      <div class="hpanes" id="hp-${cssid(m.id)}" style="display:none"></div>
+      <div class="nodefolders" id="nf-${cssid(m.id)}"></div>`;
+    host.appendChild(g);
+    if(m.online&&m.agentReady){ loadNodeFolders(m); loadHerdr(m); }
+    else g.querySelector(".nodefolders").innerHTML=`<div class="empty sm">${m.online?"Phase 2 예정 — 에이전트 미설치":"오프라인"}</div>`;
+  }
+}
+
+// herdr (a terminal multiplexer for coding agents) on this machine: how many
+// agents it runs and how many are blocked on an approval or a question.
+// Nothing shows where herdr is not installed or not running, or on an agent
+// too old to know /herdr.
+async function loadHerdr(m){
+  const el=$("#hd-"+cssid(m.id)); if(!el) return;
+  let h; try{ h=await apiM(m.id,"herdr"); }catch(e){ el.innerHTML=""; return; }
+  if(!h||!h.running){ el.innerHTML=""; return; }
+  const agents=h.agents||[], blocked=agents.filter(a=>a.status==="blocked");
+  const tip=[`herdr ${h.version||""} · ${agents.length} ${t("herdr 에이전트")}`,
+    ...blocked.map(a=>`⚠ ${a.pane_id} ${a.agent}${a.name?" ("+a.name+")":""} ${t("응답 대기")} · ${a.cwd}`)].join("\n");
+  el.innerHTML=`<span class="badge herdr${blocked.length?" blocked":""}" title="${esc(tip)}">herdr ●${agents.length}${blocked.length?" ⚠"+blocked.length:""}</span>`;
+  HERDR[m.id]=agents;
+  // Panes CSM has no session row for (a folder-trust prompt before the session
+  // exists, an agent CSM does not read) are listed here, blocked ones first.
+  const hp=$("#hp-"+cssid(m.id)), loose=agents.filter(a=>!a.known)
+    .sort((a,b)=>(b.status==="blocked")-(a.status==="blocked"));
+  if(hp){
+    hp.style.display=loose.length?"":"none";
+    const mj=JSON.stringify(m.id);
+    hp.innerHTML=loose.map(a=>`<div class="hpane" onclick='openHerdrScreen(${mj},${JSON.stringify(a.session)},${JSON.stringify(a.pane_id)})' title="${esc(a.cwd)}">
+      ${herdrBadge(a)}<span>${esc(a.agent||"?")}${a.name?" · "+esc(a.name):""}</span><span class="hcwd">${esc(a.cwd)}</span></div>`).join("");
+  }
+  // keep session rows of an open folder on this machine in step
+  if(FOLDER_MACHINE===m.id) document.querySelectorAll(".session[data-sid]").forEach(row=>{
+    const a=agents.find(x=>x.session_id===row.dataset.sid), slot=row.querySelector(".hslot");
+    if(slot) slot.innerHTML=a?herdrBadge(a,m.id):"";
+  });
+}
+const HERDR={};
+const H_LABEL={blocked:"⚠ 응답 대기",working:"작업 중",idle:"대기",done:"완료",unknown:"?"};
+function herdrBadge(a, mid){
+  const label=a.status==="blocked"?"⚠ "+t("응답 대기"):t((H_LABEL[a.status]||a.status));
+  const click=mid?` click" onclick='event.stopPropagation();openHerdrScreen(${JSON.stringify(mid)},${JSON.stringify(a.session)},${JSON.stringify(a.pane_id)})'`:`"`;
+  return `<span class="badge herdr${a.status==="blocked"?" blocked":""}${click} title="herdr ${esc(a.session?a.session+" ":"")}${esc(a.pane_id)}">herdr ${esc(a.pane_id)} · ${esc(label)}</span>`;
+}
+let HSCR=null;
+function openHerdrScreen(mid, session, pane){
+  HSCR={mid,session,pane};
+  $("#hscr-title").textContent=`${mById(mid)?.name||mid} · herdr ${session?session+" · ":""}${pane}`;
+  $("#hscr-note").textContent=t("herdr 화면 (읽기 전용) — 응답은 herdr에서 하세요");
+  $("#hscr").classList.add("show");
+  reloadHerdrScreen();
+}
+async function reloadHerdrScreen(){
+  if(!HSCR) return;
+  const {mid,session,pane}=HSCR, pre=$("#hscr-text");
+  pre.textContent=t("불러오는 중…");
+  try{
+    const r=await apiM(mid,`herdr/screen?session=${encodeURIComponent(session)}&pane=${encodeURIComponent(pane)}&lines=40`);
+    pre.textContent=r.text||"";
+    pre.scrollTop=pre.scrollHeight;
+  }catch(e){ pre.textContent=t("화면을 읽지 못했습니다: ")+e.message; }
+}
+function closeHerdrScreen(){ $("#hscr").classList.remove("show"); HSCR=null; }
+setInterval(()=>{ for(const m of MACHINES||[]) if(m.online&&m.agentReady) loadHerdr(m); }, 15000);
+
+async function loadNodeFolders(m){
+  const nf=$("#nf-"+cssid(m.id));
+  let folders=[];
+  try{ const r=await apiM(m.id,withCx("folders")); folders=r.folders||[];
+       if(r.activeAccount!==undefined) ACTIVE_ACCT[m.id]=r.activeAccount; }
+  catch(e){ nf.innerHTML=`<div class="empty sm">${esc(e.message)}</div>`; return; }
+  const have=new Set(folders.map(f=>f.cwd));
+  for(const p of pins(m.id)) if(!have.has(p)) folders.push({cwd:p,session_count:0,last_activity:0});
+  const pinset=new Set(pins(m.id)), topset=topF(m.id);
+  folders.forEach(f=>{ f.pinned=pinset.has(f.cwd); f.top=topset.has(f.cwd); });
+  folders.sort((a,b)=>((b.top?1:0)-(a.top?1:0)) || ((b.last_activity||0)-(a.last_activity||0))); // pinned-to-top first, then most-recent
+  if(!folders.length){ nf.innerHTML=`<div class="empty sm">${t("폴더 없음 — ＋로 추가")}</div>`; return; }
+  const mj=JSON.stringify(m.id);
+  const row=(f,hidden)=>{
+    const when=f.last_activity?new Date(f.last_activity*1000).toLocaleDateString():"";
+    const cj=JSON.stringify(f.cwd);
+    const act=(m.id===FOLDER_MACHINE && f.cwd===FOLDER)?" active":"";
+    const meta=f.session_count?`${f.session_count}${LANG==="en"?"":"개"} · ${when}`:`<span style="color:var(--accent2)">${t("📌 추가됨")}</span>`;
+    const trash=f.session_count?`<button class="iconbtn del" title="${t("이 폴더 세션 전체 삭제")}" onclick='event.stopPropagation();delFolder(${mj},${cj},${f.session_count})'>🗑</button>`:"";
+    const unpin=f.pinned?`<button class="iconbtn" title="${t("목록에서 제거(핀 해제)")}" onclick='event.stopPropagation();unpinFolder(${mj},${cj})'>✕</button>`:"";
+    const topBtn=`<button class="iconbtn${f.top?" on":""}" title="${f.top?t("상단 고정 해제"):t("상단 고정")}" onclick='event.stopPropagation();toggleTopFolder(${mj},${cj})'>📌</button>`;
+    return `<div class="folder${hidden?" hidden":""}${act}" data-fkey="${esc(fkey(m.id,f.cwd))}" title="${esc(f.cwd)}" onclick='openFolder(${mj},${cj})'>
+      <div class="fcol"><div class="path"><span class="pname">${f.top?'📌 ':''}${esc(shortPath(f.cwd))}</span>${(f.codex_count>0)?`<span class="badge" style="color:#10a37f;border-color:#10a37f;font-size:10px;margin-left:4px;padding:0 4px" title="${t("Codex 세션 있음 (앱에 표시됨)")}">🟢</span>`:''}${f.live?`<span class="livecount" title="실행 중 세션 ${f.live}개">● ${f.live} live</span>`:''}</div><div class="meta">${meta}</div></div>
+      <div class="tools">${topBtn}${trash}${unpin}</div></div>`;
+  };
+  const rows=folders.map((f,i)=>row(f,i>=3 && !f.top));
+  const more = folders.length>3 ? `<div class="more" data-n="${folders.length-3}" onclick="toggleMore(this)">${t("더보기")} (${folders.length-3})</div>` : "";
+  nf.innerHTML=rows.join("")+more;
+  const head = nf.parentNode && nf.parentNode.querySelector(".nodehead");
+  if(head && ACTIVE_ACCT[m.id] !== undefined && !head.querySelector(".badge.acct")){
+    head.querySelector(".nm").insertAdjacentHTML("afterend",
+      `<span class="badge acct" title="${t("이 머신이 쓰는 계정")}">👤 ${esc(acctLabel(ACTIVE_ACCT[m.id]))}</span>`);
+  }
+  if(FQ) applyFolderFilter();   // folders arrive per machine; keep the active filter
+}
+// Folder search — filters the already-loaded folder rows of every machine at once.
+// Case-insensitive over the full path; a query with spaces requires every term to
+// appear, so "work scout" finds D:\workspace\project_scout.
+let FQ = "";
+function filterFolders(q){
+  FQ = (q || "").trim().toLowerCase();
+  const box = $("#fsearch");
+  if(box) box.classList.toggle("on", !!FQ);
+  $("#nodes").classList.toggle("searching", !!FQ);
+  applyFolderFilter();
+}
+function applyFolderFilter(){
+  const host = $("#nodes");
+  const terms = FQ ? FQ.split(/\s+/).filter(Boolean) : [];
+  let total = 0;
+  for(const grp of host.querySelectorAll(".nodegrp")){
+    let shown = 0;
+    for(const row of grp.querySelectorAll(".folder")){
+      const path = (row.getAttribute("title") || "").toLowerCase();
+      const hit = !terms.length || terms.every(w => path.includes(w));
+      row.classList.toggle("nomatch", !hit);
+      if(hit) shown++;
+    }
+    // while searching, hide machines that contribute nothing
+    grp.classList.toggle("nomatch", terms.length > 0 && shown === 0);
+    total += shown;
+  }
+  let none = $("#fnone");
+  if(terms.length && total === 0){
+    if(!none){
+      none = document.createElement("div");
+      none.id = "fnone"; none.className = "empty sm";
+      host.appendChild(none);
+    }
+    none.textContent = t("검색 결과 없음");
+  } else if(none){ none.remove(); }
+}
+
+// Re-read one machine's folders. Folder rows carry the live-session counts, so
+// this is also how you ask "what is actually running over there right now?"
+// without reloading the page and every other machine with it.
+async function refreshMachine(mid, btn){
+  const m = mById(mid); if(!m) return;
+  if(btn){ btn.disabled = true; btn.style.animation = "csmspin .8s linear infinite"; }
+  try{ await loadNodeFolders(m); }
+  finally{ if(btn){ btn.disabled = false; btn.style.animation = ""; } }
+}
+
+function toggleMore(btn){ const nf=btn.parentNode; const ex=nf.classList.toggle("expanded"); btn.textContent= ex?t("접기"):(t("더보기")+" ("+btn.dataset.n+")"); }
+
+async function openFolder(mid,cwd){
+  FOLDER=cwd; FOLDER_MACHINE=mid;
+  document.querySelectorAll(".folder.active").forEach(e=>e.classList.remove("active"));
+  document.querySelectorAll(".folder").forEach(e=>{ if(e.dataset.fkey===fkey(mid,cwd)) e.classList.add("active"); });
+  showContent();
+  renderFolderView(mid,cwd);
+}
+
+let searchTimer=null, searchSeq=0;
+function renderFolderView(mid,cwd){
+  const m=mById(mid), mj=JSON.stringify(mid), cj=JSON.stringify(cwd);
+  $("#main").innerHTML=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:160px"><div class="sec-title">${osIcon(m.os)} ${esc(m.name)}</div><div style="word-break:break-all">${esc(cwd)}</div></div>
+      <button class="primary" onclick='newSession(${mj},${cj})'>${t("＋ 새 세션")}</button>
+      <button class="ghost" onclick='openFolder(${mj},${cj})'>↻</button></div>
+    <input class="searchbox" id="ssearch" placeholder="${t("🔎 이 폴더에서 세션 검색 (제목·대화 내용)")}" spellcheck="false"
+       oninput='clearTimeout(searchTimer);searchTimer=setTimeout(()=>loadSessionList(${mj},${cj},this.value),300)'>
+    <div style="margin:12px 0 4px" id="slist"><div class="empty">불러오는 중…</div></div>`;
+  loadSessionList(mid,cwd,"");
+}
+// ---- Claude accounts -------------------------------------------------------
+// An account is a login the agent keeps on that machine; the picker switches
+// which one new sessions use. Which machine we are configuring follows the
+// folder currently selected in the sidebar, since the accounts live per machine.
+let ACCT_MID = "", ACCT_TOKEN = "", ACCT_ORGS = [], ACCT_ROWS = [], ACCT_LOGIN_NAME = "";
+// Which account each machine is currently launching with. Filled in from the
+// folder and session responses, so no extra round trip just to label things.
+const ACTIVE_ACCT = {};
+const acctLabel = a => a ? a : t("머신 기본");
+function acctMachine(){ return ACCT_MID || FOLDER_MACHINE || (MACHINES.find(m=>m.online&&m.agentReady)||{}).id || ""; }
+function acctMsg(t_, bad){ const e=$("#acct-msg"); if(e){ e.textContent=t_||""; e.style.color = bad ? "var(--danger,#f85149)" : "var(--muted)"; } }
+
+async function openAccounts(mid){
+  ACCT_MID = mid || acctMachine();
+  if(!ACCT_MID){ toast(t("검색할 수 있는 머신이 없습니다")); return; }
+  $("#acct").classList.add("show");
+  $("#acct-login").style.display = "none";
+  $("#acct-org").style.display = "none";
+  ACCT_TOKEN = "";
+  acctMsg("");
+  // Accounts live on the machine that runs the sessions, so which machine we
+  // are looking at is part of the question, not a hidden default.
+  const sel = $("#acct-machine");
+  const usable = MACHINES.filter(m => m.online && m.agentReady);
+  if(!usable.some(m => m.id === ACCT_MID)) ACCT_MID = (usable[0] || {}).id || "";
+  sel.innerHTML = usable.map(m =>
+    `<option value="${esc(m.id)}">${osIcon(m.os)} ${esc(m.name)}</option>`).join("");
+  sel.value = ACCT_MID;
+  $("#acct-list").innerHTML = `<div class="empty sm">${t("불러오는 중…")}</div>`;
+  await acctRefresh();
+}
+function closeAccounts(){ $("#acct").classList.remove("show"); ACCT_TOKEN=""; }
+
+async function acctRefresh(){
+  let r;
+  try{ r = await apiM(ACCT_MID, "accounts"); }
+  catch(e){ $("#acct-list").innerHTML = `<div class="empty sm">${esc(e.message)}</div>`; return; }
+  const rows = r.accounts || [];
+  ACCT_ORGS = r.orgs || [];
+  ACCT_ROWS = rows;
+  $("#acct-list").innerHTML = rows.map(a=>{
+    const nj = JSON.stringify(a.name);
+    const who = a.loggedIn
+      ? `${esc(a.email||"")}${a.orgName?` · ${esc(a.orgName)}`:""}${a.subscriptionType?` · ${esc(a.subscriptionType)}`:""}`
+      : `<span style="color:var(--accent2)">${t("로그인 안 됨")}</span>`;
+    const use = a.active
+      ? `<span class="badge live">${t("사용 중")}</span>`
+      : `<button onclick='acctSelect(${nj})'>${t("사용")}</button>`;
+    const login = `<button class="ghost" onclick='acctLogin(${nj})'>${a.loggedIn?t("다시 로그인 / 조직 변경"):t("로그인")}</button>`;
+    const del = a.isDefault ? "" : `<button class="ghost danger" onclick='acctDelete(${nj})'>${t("삭제")}</button>`;
+    const rcBlocked = a.loggedIn && a.remoteControl === false
+      ? `<span class="badge acct stale" title="${t("이 조직은 원격 제어를 막아 두어 이 매니저로 세션을 열 수 없습니다")}">${t("원격 제어 막힘")}</span>` : "";
+    return `<div class="session" style="margin-bottom:8px">
+      <div class="row1"><span class="title">${esc(a.label)}</span>${a.isDefault?`<span class="badge">${t("머신 기본")}</span>`:""}${rcBlocked}</div>
+      <div class="sub">${who}${a.error?` · <span style="color:var(--accent2)">${esc(a.error)}</span>`:""}</div>
+      <div class="actions">${use}${login}${del}</div></div>`;
+  }).join("") || `<div class="empty sm">${t("계정 없음")}</div>`;
+}
+
+async function acctCreate(){
+  const el = $("#acct-new"), name = (el.value||"").trim();
+  if(!name){ acctMsg(t("이름을 입력하세요"), true); return; }
+  acctMsg(t("만드는 중…"));
+  try{
+    const r = await apiM(ACCT_MID, "accounts/create", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify({name})});
+    if(r.error) throw new Error(r.error);
+    el.value = ""; acctMsg("");
+    await acctRefresh();
+    acctLogin(name);            // a new account is useless until it has a login
+  }catch(e){ acctMsg(e.message, true); }
+}
+
+async function acctSelect(name){
+  try{
+    const r = await apiM(ACCT_MID, "accounts/select", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify({name})});
+    if(r.error) throw new Error(r.error);
+    toast(t("계정 전환됨: ") + (name || t("머신 기본")));
+    await acctRefresh();
+  }catch(e){ acctMsg(e.message, true); }
+}
+
+async function acctDelete(name){
+  if(!confirm(t("이 계정을 삭제할까요? 세션 기록은 공유라 지워지지 않습니다.") + "\n\n" + name)) return;
+  try{
+    const r = await apiM(ACCT_MID, "accounts/delete", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify({name})});
+    if(r.error) throw new Error(r.error);
+    await acctRefresh();
+  }catch(e){ acctMsg(e.message, true); }
+}
+
+// Step 1: which organization. claude.com can show its own picker, or the
+// sign-in can be pinned to an org this machine has seen (forceLoginOrgUUID).
+function acctLogin(name){
+  ACCT_LOGIN_NAME = name;
+  $("#acct-login").style.display = "none";
+  const cur = (ACCT_ROWS.find(a => a.name === name) || {}).orgUuid || "";
+  const sel = $("#acct-org-sel");
+  sel.innerHTML = `<option value="">${t("브라우저에서 선택")}</option>` +
+    ACCT_ORGS.map(o => `<option value="${esc(o.uuid)}">${esc(o.name || o.uuid)}</option>`).join("") +
+    `<option value="__uuid">${t("조직 ID 직접 입력…")}</option>`;
+  sel.value = "";
+  $("#acct-org-uuid").style.display = "none"; $("#acct-org-uuid").value = "";
+  $("#acct-org").style.display = "";
+  acctMsg(cur ? t("지금 조직: ") + ((ACCT_ORGS.find(o => o.uuid === cur) || {}).name || cur) : "");
+}
+function acctOrgSel(){
+  $("#acct-org-uuid").style.display = $("#acct-org-sel").value === "__uuid" ? "" : "none";
+}
+async function acctLoginGo(){
+  const name = ACCT_LOGIN_NAME;
+  let org = $("#acct-org-sel").value;
+  if(org === "__uuid") org = ($("#acct-org-uuid").value || "").trim();
+  acctMsg(t("로그인 주소를 받는 중…"));
+  $("#acct-org").style.display = "none";
+  $("#acct-login").style.display = "none";
+  try{
+    const r = await apiM(ACCT_MID, "accounts/login", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify({name, org})});
+    if(r.error) throw new Error(r.error);
+    ACCT_TOKEN = r.token;
+    const a = $("#acct-url"); a.href = r.url; a.textContent = r.url;
+    $("#acct-login").style.display = "";
+    $("#acct-code").value = ""; $("#acct-code").focus();
+    acctMsg(t("브라우저에서 로그인한 뒤 코드를 붙여넣으세요"));
+  }catch(e){ acctMsg(e.message, true); }
+}
+
+async function acctSubmitCode(){
+  const code = ($("#acct-code").value||"").trim();
+  if(!code){ acctMsg(t("코드를 붙여넣으세요"), true); return; }
+  // The waiting `claude auth login` is gone (dialog reopened, machine switched,
+  // agent restarted, or 15 minutes passed). Its code can't be used any more,
+  // so say that plainly and start a fresh sign-in instead of asking for a code
+  // that is already in the box.
+  if(!ACCT_TOKEN) return acctRestartLogin(t("로그인 대기가 끊겼습니다 — 새 주소를 받아 다시 로그인해 주세요."));
+  acctMsg(t("확인 중…"));
+  let r;
+  try{
+    r = await apiM(ACCT_MID, "accounts/code", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify({token:ACCT_TOKEN, code})});
+  }catch(e){ r = {error: e.message}; }
+  if(r && !r.error){
+    ACCT_TOKEN = "";
+    $("#acct-login").style.display = "none";
+    acctMsg(t("로그인 완료"));
+    await acctRefresh();
+    return;
+  }
+  const err = (r && r.error) || "";
+  if(/unknown or expired login|no longer running/.test(err))
+    return acctRestartLogin(t("로그인 대기가 끝났습니다 (시간 초과 또는 에이전트 재시작) — 새 주소를 받아 다시 로그인해 주세요."));
+  // claude has exited after a failed exchange; show its own reason
+  ACCT_TOKEN = "";
+  const why = ((r && r.output) || "").match(/Login failed[^\r\n]*/);
+  acctMsg((why ? why[0] + " — " : err + " — ") +
+          t("코드가 틀렸거나 만료됐습니다. 로그인 주소를 다시 받아 주세요."), true);
+}
+function acctRestartLogin(msg){
+  ACCT_TOKEN = "";
+  acctLogin(ACCT_LOGIN_NAME);   // back to the organization step
+  acctMsg(msg, true);
+}
+
+// All-machines session search. Each online agent scans its own sessions, so the
+// machines work in parallel and nothing but the hits crosses the network.
+let GSEQ = 0;
+async function searchAllSessions(query){
+  const q = (query || "").trim();
+  if(!q) return;
+  const seq = ++GSEQ;
+  showContent();
+  const targets = MACHINES.filter(m => m.online && m.agentReady);
+  const main = $("#main");
+  main.innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:160px"><div class="sec-title">${t("🔎 전체 세션 검색")}</div>
+        <div style="word-break:break-all">${esc(q)}</div></div>
+      <button class="ghost" id="gtoggle" style="display:none" onclick="toggleAllGroups()">${t("모두 펼치기")}</button>
+      <button class="ghost" onclick="clearGlobalSearch()">${t("닫기")}</button></div>
+    <div id="gstatus" class="empty sm"></div><div id="gresults"></div>`;
+  const status = $("#gstatus"), host = $("#gresults");
+  if(!targets.length){ status.textContent = t("검색할 수 있는 머신이 없습니다"); return; }
+
+  let done = 0, total = 0;
+  const tick = () => { if(seq===GSEQ)
+    status.textContent = `${done}/${targets.length} ${t("머신")} · ${total}${t("건")}`; };
+  tick();
+
+  await Promise.all(targets.map(async m => {
+    const box = document.createElement("div");
+    box.className = "gmachine";
+    box.innerHTML = `<div class="ghead">${osIcon(m.os)} ${esc(m.name)}
+      <span class="badge">${t("검색 중…")}</span></div>`;
+    host.appendChild(box);
+    let r;
+    try{ r = await apiM(m.id, `search-all?q=${encodeURIComponent(q)}`); }
+    catch(e){ r = {error: e.message}; }
+    if(seq !== GSEQ) return;            // a newer search replaced this one
+    done++;
+    const rows = r.sessions || [];
+    total += rows.length;
+    const note = r.error ? `<span class="badge">${esc(r.error)}</span>`
+      : `<span class="badge">${rows.length}${t("건")}</span>` +
+        (r.truncated ? `<span class="badge" title="${t("결과가 많아 일부만 표시합니다")}">${t("일부만")}</span>` : "");
+    // A machine with a handful of hits opens on its own; a long one stays shut
+    // so the page reads as a summary of where the matches are.
+    const open = rows.length > 0 && rows.length <= 3;
+    box.classList.toggle("open", open);
+    const caret = rows.length ? `<span class="gcaret">▸</span>` : "";
+    box.innerHTML = `<div class="ghead${rows.length ? " clickable" : ""}"
+        ${rows.length ? `onclick="toggleGroup(this)"` : ""}>
+        ${caret}${osIcon(m.os)} ${esc(m.name)} ${note}</div>
+      <div class="gbody">` +
+      rows.map(x => `<div class="gpath">${esc(x.cwd || "")}</div>` + sessionRow(x, m.id, x.cwd || "")).join("") +
+      `</div>`;
+    tick();
+  }));
+  if(seq === GSEQ){ $("#gtoggle").style.display = total ? "" : "none"; syncGroupToggle(); }
+  if(seq === GSEQ && total === 0) status.textContent = t("검색 결과 없음");
+}
+const groupsWithHits = () =>
+  [...document.querySelectorAll("#gresults .gmachine")].filter(g => g.querySelector(".gbody").children.length);
+// The button says what the next click will do, so it has to follow the groups —
+// including when they are opened one at a time.
+function syncGroupToggle(){
+  const b = $("#gtoggle"); if(!b) return;
+  const groups = groupsWithHits();
+  b.textContent = groups.some(g => !g.classList.contains("open")) ? t("모두 펼치기") : t("모두 접기");
+}
+function toggleGroup(head){ head.parentNode.classList.toggle("open"); syncGroupToggle(); }
+function toggleAllGroups(){
+  const groups = groupsWithHits();
+  const expand = groups.some(g => !g.classList.contains("open"));
+  groups.forEach(g => g.classList.toggle("open", expand));
+  syncGroupToggle();
+}
+function clearGlobalSearch(){
+  GSEQ++;
+  const box = $("#fq"); if(box){ box.value = ""; filterFolders(""); }
+  $("#main").innerHTML = `<div class="empty">${t("노드의 폴더를 고르세요.")}</div>`;
+}
+
+// One session card. Used by the per-folder list and by the all-machines
+// search, which passes each hit's own machine and cwd.
+function sessionRow(s, mid, cwd){
+  const m=mById(mid), mj=JSON.stringify(mid), cj=JSON.stringify(cwd);
+
+    const when=s.last_activity?new Date(s.last_activity*1000).toLocaleString():"";
+    const isCx=s.agent==="codex";
+    const agentBadge=isCx?`<span class="badge" style="color:#10a37f;border-color:#10a37f">🟢 codex</span>`:`<span class="badge" style="color:var(--accent);border-color:var(--accent)">🟧 claude</span>`;
+    const modelBadge=s.model?`<span class="badge" style="color:#b58cf0;border-color:#b58cf0" title="${esc(s.model)}">🧠 ${esc(shortModel(s.model))}</span>`:"";
+    // The account a session was started under is recorded at launch; older
+    // sessions have none, and a session on the machine's own login is the
+    // common case — neither is worth a badge, so only show one when it differs
+    // from what the machine is launching with now.
+    const cur = ACTIVE_ACCT[mid];
+    const stale = !isCx && s.account !== undefined && s.account !== null
+                  && cur !== undefined && s.account !== cur;
+    const acctBadge = (!isCx && s.account)
+      ? `<span class="badge acct${stale?" stale":""}" title="${stale?t("이 세션은 다른 계정으로 실행됐습니다"):t("이 세션의 계정")}">👤 ${esc(s.account)}</span>`
+      : (stale ? `<span class="badge acct stale" title="${t("이 세션은 다른 계정으로 실행됐습니다")}">👤 ${esc(t("머신 기본"))}</span>` : "");
+    const badges=agentBadge+modelBadge+acctBadge+`<span class="badge node">${osIcon(m.os)} ${esc(m.name)}</span>`+(s.is_remote_control?`<span class="badge rc">remote</span>`:"")+(s.is_live?`<span class="badge live">live</span>`:"")
+      +`<span class="hslot">${s.herdr?herdrBadge({...s.herdr,session_id:s.session_id},mid):""}</span>`;
+    const sj=JSON.stringify(s.session_id);
+    const openBtn=s.is_live&&s.bridge_url?`<button class="primary" onclick='window.open(${JSON.stringify(s.bridge_url)},"_blank")'>${t("열기")}</button>`:"";
+    const stopBtn=s.is_live?`<button class="danger" onclick='stopSession(${mj},${cj},${sj})'>${t("■ 종료")}</button>`:"";
+    const snip=s.snippet?`<div class="snippet">…${esc(s.snippet)}</div>`:"";
+    const pinBtn=`<button class="ghost${s._top?" on":""}" onclick='toggleTopSession(${mj},${cj},${sj})' title="${s._top?t("상단 고정 해제"):t("상단 고정")}">${s._top?t("📌 고정됨"):t("📌 고정")}</button>`;
+    if(isCx){
+      return `<div class="session" data-sid="${esc(s.session_id)}"><div class="row1"><span class="title">${s._top?"📌 ":""}${esc(s.title)}</span>${badges}</div>
+        <div class="sub">${esc(s.first_prompt||"")}</div>
+        <div class="sub">${s.msg_count}${t("개 메시지")} · ${when} · <code>${s.session_id.slice(0,8)}</code></div>${snip}
+        <div class="actions">
+          <button onclick='preview(${mj},${cj},${sj},"codex")'>${t("💬 대화")}</button>
+          <button class="primary" onclick='openTerm(${mj},${cj},${sj})' title="${t("터미널에서 인터랙티브로 이어가기")}">${t("⌨ 터미널")}</button>
+          ${pinBtn}<button class="ghost danger" onclick='del(${mj},${cj},${sj},false,"codex")'>${t("삭제")}</button></div></div>`;
+    }
+    return `<div class="session" data-sid="${esc(s.session_id)}"><div class="row1"><span class="title">${s._top?"📌 ":""}${esc(s.title)}</span>${badges}</div>
+      <div class="sub">${esc(s.first_prompt||"")}</div>
+      <div class="sub">${s.msg_count}${t("개 메시지")} · ${when} · ${esc(s.git_branch||"")} · <code>${s.session_id.slice(0,8)}</code></div>${snip}
+      <div class="actions">${openBtn}
+        ${stale?`<button class="ghost" title="${t("종료하고 현재 계정으로 다시 열기")}" onclick='switchAccount(${mj},${cj},${sj})'>👤 ${esc(acctLabel(cur))}${t("(으)로 전환")}</button>`:""}
+        <button onclick='preview(${mj},${cj},${sj})'>${t("👁 미리보기")}</button>
+        <button onclick='resume(${mj},${cj},${sj},false)'>${t("이어가기")}</button>
+        <button class="ghost" onclick='resume(${mj},${cj},${sj},true)'>Fork</button>
+        <button class="ghost" onclick='copyTermCmd(${mj},${cj},${sj},"claude")' title="${t("터미널에서 이어가기 (SSH 명령 복사)")}">⌨</button>
+        <button class="ghost" onclick='openMovePicker(${mj},${cj},${sj})' title="${t("다른 머신에 복사하거나 다른 폴더로 옮겨서 이어가기")}">${t("⇄ 옮기기")}</button>
+        ${stopBtn}${pinBtn}<button class="ghost danger" onclick='del(${mj},${cj},${sj},${s.is_live})'>${t("삭제")}</button></div></div>`;
+}
+
+async function loadSessionList(mid,cwd,query){
+  const sl=$("#slist"); if(!sl) return;
+  const seq=++searchSeq;
+  sl.innerHTML=`<div class="empty">${query?t("🔎 검색 중…"):t("불러오는 중…")}</div>`;
+  let sessions;
+  try{
+    const path=query?`search?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(query)}`:withCx(`sessions?cwd=${encodeURIComponent(cwd)}`);
+    const resp=await apiM(mid,path);
+    sessions=resp.sessions;
+    if(resp.activeAccount!==undefined) ACTIVE_ACCT[mid]=resp.activeAccount;
+  }catch(e){ if(seq===searchSeq) sl.innerHTML=`<div class="empty">${esc(e.message)}</div>`; return; }
+  if(seq!==searchSeq) return; // a newer query superseded this one
+  const m=mById(mid), mj=JSON.stringify(mid), cj=JSON.stringify(cwd);
+  if(!sessions.length){ sl.innerHTML=`<div class="empty">${query?t("검색 결과 없음"):t("세션이 없습니다. ＋ 새 세션으로 시작하세요.")}</div>`; return; }
+  const tset=topS();
+  sessions.forEach(s=>s._top=tset.has(s.session_id));
+  sessions.sort((a,b)=>(b._top?1:0)-(a._top?1:0)); // pinned sessions to the top (otherwise keep API order)
+  sl.innerHTML=sessions.map(s=>sessionRow(s,mid,cwd)).join("");
+}
+
+function txRender(d,agent){
+  const bot=agent==="codex"?"🟢 Codex":"🤖 Claude";
+  $("#tx-title").textContent=d.title||t("대화 미리보기"); $("#tx-meta").textContent=(LANG==="en"?`${d.total} total · ${d.messages.length} recent`:`총 ${d.total}개 · 최근 ${d.messages.length}개`)+(d.model?` · 🧠 ${shortModel(d.model)}`:"");
+  TX.msgs=d.messages;
+  $("#tx-body").innerHTML=d.messages.length?d.messages.map((x,i)=>`<div class="msg ${x.role}"><div class="who">${x.role==="user"?t("🧑 나"):bot}${x.ts?" · "+new Date(x.ts).toLocaleString():""}<button class="rw" onclick="rewindTo(${i})" title="${t("여기서 되감아 새 세션으로 이어가기")}">↶</button></div><div class="bubble">${esc(x.text)}</div></div>`).join(""):`<div class="empty">${t("표시할 대화가 없습니다")}</div>`;
+  $("#tx-body").scrollTop=$("#tx-body").scrollHeight;
+}
+async function preview(mid,cwd,sessionId,agent){
+  TX={mid,cwd,sessionId,agent:agent||"claude"};
+  $("#tx-foot-claude").style.display = TX.agent==="codex"?"none":"flex";
+  modelOpts(document.getElementById("tx-model"));
+  $("#tx-foot-codex").style.display = TX.agent==="codex"?"flex":"none";
+  $("#tx").classList.add("show"); $("#tx-body").innerHTML=`<div class="empty">${t("불러오는 중…")}</div>`; $("#tx-meta").textContent="";
+  try{ const d=await apiM(mid,`transcript?sessionId=${sessionId}${TX.agent==="codex"?"&agent=codex":""}`);
+    if(d.error){ $("#tx-body").innerHTML=`<div class="empty">${esc(d.error)}</div>`; return; }
+    txRender(d,TX.agent);
+  }catch(e){ $("#tx-body").innerHTML=`<div class="empty">${esc(e.message)}</div>`; }
+}
+function closeTx(){ $("#tx").classList.remove("show"); }
+function txResume(fork){ if(!TX) return; const m=(document.getElementById("tx-model")||{}).value||DEFMODEL; const e=(document.getElementById("tx-effort")||{}).value||DEFEFFORT; closeTx(); resume(TX.mid,TX.cwd,TX.sessionId,fork,m,e); }
+function renderAttach(){
+  const box=$("#tx-attach"), a=(TX&&TX.attachments)||[];
+  box.style.display=a.length?"block":"none";
+  box.innerHTML=a.map((x,i)=>`🖼 ${esc(x.name)} <a href="#" onclick="TX.attachments.splice(${i},1);renderAttach();return false">✕</a>`).join(" · ");
+}
+async function attachImage(file){
+  if(!file||!TX) return;
+  const b64=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result.split(",",2)[1]);r.readAsDataURL(file);});
+  toast(t("이미지 업로드 중…"));
+  try{
+    const r=await apiM(TX.mid,"upload",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({filename:file.name||"pasted.png",data:b64})});
+    if(!r.ok){ toast(t("업로드 실패: ")+(r.error||"")); return; }
+    (TX.attachments=TX.attachments||[]).push({name:file.name||"pasted.png",path:r.path});
+    renderAttach(); toast(t("이미지 첨부됨"));
+  }catch(e){ toast(t("오류: ")+e.message); }
+}
+function rewindTo(i){ return handoff(TX&&TX.agent, i); }
+async function handoff(toAgent, upToIndex){
+  if(!TX) return;
+  const rewind = (toAgent===TX.agent);
+  const ask = rewind ? t("이 시점으로 되감아 새 세션을 만듭니다. 진행할까요?")
+                     : t("이 대화를 다른 모델의 새 세션으로 이어갑니다. 진행할까요?");
+  if(!await uiConfirm(ask)) return;
+  toast(rewind ? t("되감는 중… (선택 시점까지 맥락 이전 + 새 세션)") : t("모델 전환 중… (맥락 이전 + 새 세션)"));
+  const payload={sessionId:TX.sessionId,fromAgent:TX.agent,toAgent:toAgent,cwd:TX.cwd};
+  if(Number.isInteger(upToIndex)){ payload.upToIndex=upToIndex; const m=(TX.msgs||[])[upToIndex]; if(m&&m.ts) payload.upToTs=m.ts; }
+  try{
+    const r=await apiM(TX.mid,"handoff",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    if(!r.ok&&!r.token){ toast(t("실패: ")+(r.error||"unknown")); return; }
+    if(toAgent==="codex"){
+      toast(t("완료 — 새 Codex 세션"));
+      openFolder(TX.mid,TX.cwd); preview(TX.mid,TX.cwd,r.sessionId,"codex"); return;
+    }
+    for(let i=0;i<40;i++){ await sleep(1500); const st=await apiM(TX.mid,`launch?token=${r.token}`);
+      if(st.state==="ready"){ toast(t("완료 — 새 Claude 세션 (새 탭)")); window.open(st.url,"_blank"); closeTx(); openFolder(TX.mid,TX.cwd); return; }
+      if(st.state==="failed"){ toast(t("실패: ")+(st.error||"unknown")); return; } }
+    toast(t("시간 초과 — auth/trust 확인 필요"));
+  }catch(e){ toast(t("오류: ")+e.message); }
+}
+async function txSend(){
+  const inp=$("#tx-input"); const msg=(inp.value||"").trim();
+  const imgs=((TX&&TX.attachments)||[]).map(a=>a.path);
+  if((!msg&&!imgs.length)||!TX) return;
+  inp.value=""; inp.disabled=true; inp.placeholder=t("🟢 Codex 응답 대기 중… (최대 몇 분)"); showLoading(t("🟢 Codex 응답 대기 중…"));
+  $("#tx-body").insertAdjacentHTML("beforeend",`<div class="msg user"><div class="who">${t("🧑 나")}</div><div class="bubble">${esc(msg||t("(이미지)"))}${imgs.length?` 🖼×${imgs.length}`:""}</div></div>`);
+  $("#tx-body").scrollTop=$("#tx-body").scrollHeight;
+  try{
+    const r=await apiM(TX.mid,"run",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({agent:"codex",cwd:TX.cwd,resumeId:TX.sessionId,prompt:msg||t("첨부한 이미지를 봐줘"),images:imgs})});
+    if(!r.ok){ toast(t("실패: ")+(r.error||"unknown")); }
+    TX.attachments=[]; renderAttach();
+    const d=await apiM(TX.mid,`transcript?sessionId=${TX.sessionId}&agent=codex`);
+    if(!d.error) txRender(d,"codex");
+  }catch(e){ toast(t("오류: ")+e.message); }
+  hideLoading(); inp.disabled=false; inp.placeholder=t("🟢 Codex 메시지… (이미지 붙여넣기 가능, Enter 전송)"); inp.focus();
+}
+function showLoading(msg){ const m=$("#loading-msg"); if(m) m.textContent=msg||t("처리 중…"); const l=$("#loading"); if(l) l.style.display="flex"; }
+function hideLoading(){ const l=$("#loading"); if(l) l.style.display="none"; }
+let AG=null;
+function newSession(mid,cwd){ AG={mid,cwd}; const pe=$("#ag-path"); if(pe) pe.textContent="📁 "+cwd; agBack(); $("#agpick").classList.add("show"); if(!SHOW_CODEX) agPick('claude'); }
+function agBack(){   // step 1로
+  $("#ag-step1").style.display="flex"; $("#ag-step2").style.display="none";
+  $("#ag-title").textContent=t("새 세션 — 에이전트 선택");
+}
+function agPick(kind){   // step 2로
+  if(!AG) return; AG.kind=kind;
+  $("#ag-step1").style.display="none"; $("#ag-step2").style.display="block";
+  const isCx=kind==="codex";
+  $("#ag-claude-row").style.display=isCx?"none":"flex";
+  $("#ag-codex-row").style.display=isCx?"flex":"none";
+  $("#ag-title").textContent=isCx?t("새 Codex 세션"):t("새 Claude 세션");
+  if(!isCx) modelOpts(document.getElementById("ag-model"));
+  const btn=$("#ag-start"); btn.style.background=isCx?"#10a37f":""; btn.style.borderColor=isCx?"#10a37f":"";
+}
+function agStart(){
+  $("#agpick").classList.remove("show"); if(!AG) return;
+  if(AG.kind==="claude") launchIn(AG.mid,AG.cwd);
+  else newCodexSession(AG.mid,AG.cwd,(document.getElementById("ag-cxmodel")||{}).value||"");
+}
+async function newCodexSession(mid,cwd,model){
+  const first=await uiPrompt(t("🟢 새 Codex 세션 — 첫 메시지:")); if(!first) return;
+  showLoading(t("🟢 Codex 세션 생성 중… 응답까지 최대 1~2분 (앱에도 뜹니다)"));
+  try{
+    const r=await apiM(mid,"run",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({agent:"codex",cwd,prompt:first,model:model||undefined})});
+    if(!r.ok){ toast(t("실패: ")+(r.error||"unknown")); return; }
+    toast(t("Codex 세션 생성됨")); openFolder(mid,cwd);
+    preview(mid,cwd,r.sessionId,"codex");
+  }catch(e){ toast(t("오류: ")+e.message); }
+  finally{ hideLoading(); }
+}
+
+// picker = ADD FOLDER to a node (pin); session is created later from the folder
+async function openPicker(mid,start){
+  const m=mById(mid); if(!m.agentReady) return toast("에이전트가 없는 노드입니다");
+  PK_MODE="add"; pkModeUI();
+  PK_MID=mid; $("#pk-title").textContent=`폴더 추가 · ${m.name}`; $("#pk-path").value="";
+  $("#picker").classList.add("show"); loadCodexProjects(mid); await pkNav(start||null);
+}
+// The same picker, choosing where a session goes instead of a folder to add.
+let PK_MODE="add", PK_MOVE=null;
+function pkModeUI(){
+  const mv=PK_MODE==="move";
+  $("#pk-move").style.display=mv?"block":"none";
+  $("#pk-hint").style.display=mv?"none":"block";
+  if(mv) $("#pk-codex").style.display="none";
+  $("#pk-here-btn").textContent=mv?t("→ 여기로 옮기기"):t("＋ 이 폴더 추가");
+  $("#pk-typed-btn").textContent=mv?t("옮기기"):t("추가");
+}
+async function openMovePicker(mid,cwd,sid){
+  const ms=MACHINES.filter(m=>m.agentReady);
+  const to=(ms.find(m=>m.id!==mid)||ms[0]).id;
+  PK_MODE="move"; PK_MOVE={from:mid,cwd,sid}; pkModeUI();
+  $("#pk-machine").innerHTML=ms.map(m=>`<option value="${esc(m.id)}"${m.id===to?" selected":""}>${osIcon(m.os)} ${esc(m.name)}${m.id===mid?" "+t("(같은 머신)"):""}</option>`).join("");
+  $("#pk-path").value="";
+  $("#picker").classList.add("show");
+  await pkSwitchMachine(to);
+}
+// Start where the session most likely belongs: a folder on that machine with
+// the same name as the one it ran in.
+async function pkSwitchMachine(mid){
+  PK_MID=mid; const m=mById(mid);
+  $("#pk-title").textContent=`${t("세션 옮기기")} → ${m.name}`;
+  const base=(PK_MOVE.cwd.split(/[\\/]/).filter(Boolean).pop()||"").toLowerCase();
+  let start=null;
+  if(mid!==PK_MOVE.from && base){
+    try{
+      const fs=(await apiM(mid,"folders?codex=0")).folders||[];
+      const hit=fs.find(f=>(f.cwd.split(/[\\/]/).filter(Boolean).pop()||"").toLowerCase()===base);
+      if(hit) start=hit.cwd;
+    }catch(e){}
+  }
+  await pkNav(start);
+}
+async function doMove(to,path){
+  const {from,cwd,sid}=PK_MOVE, fm=mById(from), tm=mById(to);
+  if(from===to && path===cwd) return toast(t("같은 폴더입니다"));
+  const ok=await uiConfirm(`${fm.name}: ${cwd}\n→ ${tm.name}: ${path}\n\n${to===from?t("옮긴 뒤 대상 머신에서 바로 이어갑니다."):t("대상 머신에 복사한 뒤 바로 이어갑니다. 원래 세션도 그대로 남습니다.")}`, t("세션 옮기기"));
+  if(!ok) return;
+  closePicker();
+  showLoading(t("세션 옮기는 중…"));
+  try{
+    const r=await (await fetch("/api/move",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({from,to,sessionId:sid,cwd:path})})).json();
+    if(r.error) return toast(t("실패: ")+r.error);
+    const stages={check:t("확인 중"),relocate:t("폴더 옮기는 중"),pack:t("묶는 중"),download:t("가져오는 중"),upload:t("보내는 중"),archive:t("정리 중")};
+    let j;
+    for(;;){
+      await sleep(1000);
+      j=await (await fetch(`/api/move?token=${r.token}`)).json();
+      if(j.state!=="running") break;
+      const pct=j.total?` ${fmtSize(j.bytes)} / ${fmtSize(j.total)}`:"";
+      showLoading(`${t("세션 옮기는 중…")} ${stages[j.stage]||""}${pct}`);
+    }
+    if(j.state!=="done") return toast(t("실패: ")+(j.error||"unknown"));
+    if(j.warning) toast(j.warning);
+    loadNodeFolders(fm); if(to!==from) loadNodeFolders(tm);
+    if(FOLDER_MACHINE===from&&FOLDER===cwd) openFolder(from,cwd);
+    toast(to===from?t("옮겼습니다 — 이어가는 중"):t("복사했습니다 — 이어가는 중"));
+    await resume(to,j.cwd,sid,false);
+  }catch(e){ toast(t("오류: ")+e.message); }
+  finally{ hideLoading(); }
+}
+async function loadCodexProjects(mid){
+  const box=$("#pk-codex"); box.style.display="none"; box.innerHTML="";
+  try{
+    const r=await apiM(mid,"codex/projects");
+    const ps=(r&&r.projects)||[];
+    if(!ps.length) return;
+    box.style.display="block";
+    box.innerHTML=`<div style="color:var(--muted);margin:0 2px 5px;font-weight:600;font-size:12px">🟢 ${t("Codex 프로젝트 (클릭해서 추가)")} · ${ps.length}</div>`+
+      ps.map(o=>{
+        const path=o.cwd||o; const live=o.has_sessions;
+        const name=(path.split(/[\\/]/).filter(Boolean).pop())||path;
+        const tag=live?`<span style="flex:0 0 auto;font-size:10px;color:#10a37f">● ${t("세션")}</span>`:"";
+        return `<div onclick='pkGo(${JSON.stringify(path)})' onmouseover="this.style.background='rgba(16,163,127,0.18)'" onmouseout="this.style.background='rgba(16,163,127,0.07)'" title="${esc(path)}" style="display:flex;align-items:center;gap:8px;padding:6px 9px;margin:3px 0;border:1px solid #10a37f;border-radius:7px;cursor:pointer;background:rgba(16,163,127,0.07)">
+          <span style="flex:0 0 auto">🟢</span>
+          <div style="flex:1;min-width:0"><div style="font-weight:600;color:var(--fg);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(name)}</div><div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(path)}</div></div>
+          ${tag}<span style="color:#10a37f;font-weight:700;flex:0 0 auto">＋</span>
+        </div>`;
+      }).join("");
+  }catch(e){}
+}
+function pkGo(path){ if(PK_MODE==="move") return doMove(PK_MID,path); addAndOpen(PK_MID,path); }   // 칩 클릭 = 그 codex 프로젝트 폴더를 바로 추가
+function closePicker(){ $("#picker").classList.remove("show"); }
+async function pkMkdir(){
+  if(!PK_PATH) return;
+  const name=await uiPrompt(t("새 폴더 이름")+`\n${PK_PATH}`,"");
+  if(name===null) return;            // 취소
+  if(!name.trim()) return;
+  try{
+    const d=await apiM(PK_MID,"mkdir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({parent:PK_PATH,name:name.trim()})});
+    if(d&&d.error){ toast(t("실패: ")+d.error); return; }
+    toast(t("폴더 생성됨")); await pkNav((d&&d.path)||PK_PATH);   // 새 폴더 안으로 이동
+  }catch(e){ toast(t("오류: ")+e.message); }
+}
+async function pkNav(path){
+  $("#pk-list").innerHTML=`<div class="empty">${t("불러오는 중…")}</div>`;
+  let d; try{ d=await apiM(PK_MID,`browse${path?`?path=${encodeURIComponent(path)}`:""}`); }
+  catch(e){ $("#pk-list").innerHTML=`<div class="empty">${esc(e.message)}</div>`; return; }
+  PK_PATH=d.path; $("#pk-cur").textContent=d.path;
+  // breadcrumb: each path segment is clickable
+  const win=d.path.includes("\\");
+  let crumbHtml="";
+  if(d.path && !d.path.startsWith("내 PC")){
+    const sep=win?"\\":"/";
+    const parts=d.path.split(/[\\/]/).filter(Boolean);
+    let acc=win?"":"/";
+    const segs=[];
+    if(!win) segs.push({label:"/",path:"/"});
+    for(const p of parts){
+      acc = win ? (acc?acc+sep+p:p+sep) : (acc==="/"?"/"+p:acc+sep+p);
+      const full = win&&acc.endsWith(":\\")===false&&/^[A-Za-z]:$/.test(acc)?acc+"\\":acc;
+      segs.push({label:p,path:full});
+    }
+    crumbHtml=segs.map((s,i)=>`<a href="#" style="color:var(--accent2)" onclick='pkNav(${JSON.stringify(s.path)});return false'>${esc(s.label)}</a>`).join(`<span style="opacity:.5">${esc(sep)}</span>`);
+  } else { crumbHtml=`<code>${esc(d.path)}</code>`; }
+  $("#pk-crumbs").innerHTML=`<button class="ghost" onclick='pkNav(${d.parent?JSON.stringify(d.parent):"null"})' ${d.parent?"":"disabled"}>${t("⬆ 상위")}</button>
+    <button class="ghost" onclick='pkNav(${JSON.stringify(d.home)})'>${t("🏠 홈")}</button>
+    <button class="ghost" onclick="pkMkdir()" ${d.path&&!d.path.startsWith("내 PC")?"":"disabled"} title="${t("이 폴더 안에 새 폴더 만들기")}">${t("📁＋ 새 폴더")}</button>${crumbHtml}`;
+  // drive side list (Windows targets)
+  const dv=$("#pk-drives"), drv=d.drives||[];
+  if(drv.length){
+    dv.style.display="block";
+    dv.innerHTML=`<div class="sec-title" style="margin:2px 2px 6px">${t("드라이브")}</div>`+drv.map(x=>{
+      const on=d.path.toUpperCase().startsWith(x.toUpperCase().slice(0,2));
+      return `<div class="direntry" style="padding:7px 8px${on?";border-left:2px solid var(--accent)":""}" onclick='pkNav(${JSON.stringify(x)})'>💽 ${esc(x.replace("\\\\",""))}</div>`;
+    }).join("");
+  } else dv.style.display="none";
+  const items=d.entries||[], files=d.files||[];
+  const dirsHtml=items.length?items.map(e=>`<div class="direntry" onclick='pkNav(${JSON.stringify(e.path)})'><span>📁</span><span style="flex:1">${esc(e.name)}</span>${e.has_sessions?`<span class="dotg" title="${t("세션 있음")}"></span>`:""}</div>`).join(""):`<div class="empty sm">${t("하위 폴더 없음")}</div>`;
+  const filesHtml=files.length
+    ? `<div class="sec-title" style="margin:12px 4px 4px">${t("이 폴더의 파일")} (${d.file_count}${d.file_count>files.length?` / ${files.length}`:""})</div>`+files.map(f=>`<div class="fileentry"><span>📄</span><span style="flex:1">${esc(f.name)}</span><span class="fsize">${fmtSize(f.size)}</span></div>`).join("")
+    : `<div class="empty sm" style="margin-top:10px">${t("이 폴더에 파일이 없습니다")}</div>`;
+  $("#pk-list").innerHTML=dirsHtml+filesHtml;
+}
+function addAndOpen(mid,cwd){ addPin(mid,cwd); closePicker(); loadNodeFolders(mById(mid)); openFolder(mid,cwd); toast(t("폴더 추가됨")); }
+function pickHere(){ if(PK_PATH) pkGo(PK_PATH); }
+function pickTyped(){ const p=$("#pk-path").value.trim(); if(p) pkGo(p); }
+function unpinFolder(mid,cwd){ removePin(mid,cwd); loadNodeFolders(mById(mid)); if(FOLDER_MACHINE===mid&&FOLDER===cwd){ FOLDER=null; $("#main").innerHTML=`<div class="empty">목록에서 제거됨.</div>`; } }
+
+async function launchIn(mid,cwd){
+  const name=await uiPrompt("새 세션 이름 (선택 — 비우면 자동 생성)","");
+  if(name===null) return; // 취소
+  const body={cwd}; if(name.trim()) body.name=name.trim();
+  const m=(document.getElementById("ag-model")||{}).value||DEFMODEL; if(m) body.model=m;
+  const ef=(document.getElementById("ag-effort")||{}).value||DEFEFFORT; if(ef) body.effort=ef;
+  doLaunch(mid,body);
+}
+function resume(mid,cwd,sessionId,fork,model,effort){ const b={cwd,resumeId:sessionId,fork}; const m=model!==undefined?model:DEFMODEL; if(m) b.model=m; const e=effort!==undefined?effort:DEFEFFORT; if(e) b.effort=e; return doLaunch(mid,b); }
+async function doLaunch(mid,body){
+  showLoading(t("🟧 Claude 세션 여는 중… (trust 자동승인 + bridge 대기)"));
+  try{
+    const r=await apiM(mid,"launch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(r.error){ toast(t("실패: ")+r.error); return; }
+    // The agent decides how long this may take (a resume of a large transcript
+    // needs minutes, not 45s); wait that long plus a margin, never less.
+    const limit = Math.max(45, r.timeout || 45) + 15;
+    const t0 = Date.now();
+    if(r.attached) showLoading(t("🟧 이미 실행 중인 세션에 연결하는 중…"));
+    while((Date.now()-t0)/1000 < limit){
+      await sleep(1500);
+      const st=await apiM(mid,`launch?token=${r.token}`);
+      if(st.state==="ready"){ toast("열렸습니다 → 새 탭"); window.open(st.url,"_blank"); if(FOLDER_MACHINE===mid&&FOLDER) openFolder(mid,FOLDER); loadNodeFolders(mById(mid)); return; }
+      if(st.state==="failed"){ toast(t("실패: ")+(st.error||"unknown")); return; }
+      const sec = Math.round((Date.now()-t0)/1000);
+      if((r.timeout||45) > 45 && sec > 20)
+        showLoading(t("🟧 큰 대화를 불러오는 중… ") + sec + "/" + (r.timeout) + t("초"));
+    }
+    toast("시간 초과 — auth/trust 확인 필요");
+  }catch(e){ toast(t("오류: ")+e.message); }
+  finally{ hideLoading(); }
+}
+// Stopping is a signal, not a wait: the agent returns as soon as it has sent it,
+// but claude takes a moment to actually go. Mark the card immediately so the
+// click has an answer, then settle the lists in the background — nothing here
+// holds up the next thing the user wants to do.
+function markStopping(sessionId, on){
+  const card = document.querySelector(`.session[data-sid="${CSS.escape(sessionId)}"]`);
+  if(!card) return;
+  card.querySelectorAll("button").forEach(b => b.disabled = on);
+  card.style.opacity = on ? ".6" : "";
+  const live = card.querySelector(".badge.live");
+  if(live && on){ live.textContent = t("종료 중…"); live.classList.add("stopping"); }
+}
+
+async function settleAfterStop(mid, cwd, sessionId){
+  for(let i = 0; i < 15; i++){
+    await sleep(1000);
+    // "is it still running" only needs the pidfiles, not a re-read of every
+    // transcript in the folder — the old poll took seconds per tick.
+    try{ if(!(await apiM(mid, `alive?sessionId=${encodeURIComponent(sessionId)}`)).alive) break; }
+    catch(e){ continue; }
+  }
+  const m = mById(mid);
+  if(m) loadNodeFolders(m);                 // the machine's live count in the sidebar
+  // only redraw the list if it is still the one on screen
+  if(FOLDER === cwd && FOLDER_MACHINE === mid){
+    const q = $("#ssearch");
+    loadSessionList(mid, cwd, q ? q.value : "");
+  }
+}
+
+// Move a session onto the account the machine is launching with now. Claude
+// cannot change the login of a running process, so the only honest way is to
+// stop it and resume the same transcript under the new one — which is exactly
+// what resume already does, the conversation being on disk either way.
+async function switchAccount(mid,cwd,sessionId){
+  const cur = ACTIVE_ACCT[mid];
+  if(!await uiConfirm(t("이 세션을 종료하고 현재 계정으로 다시 열까요?") + "\n\n👤 " + acctLabel(cur))) return;
+  markStopping(sessionId, true);
+  try{
+    const r = await apiM(mid,"stop",{method:"POST",headers:{"Content-Type":"application/json"},
+                                     body:JSON.stringify({sessionId})});
+    if(!r.ok && r.reason !== "not live") throw new Error(r.reason || "stop failed");
+  }catch(e){ toast(t("오류: ")+e.message); markStopping(sessionId, false); return; }
+  for(let i = 0; i < 15; i++){          // resume refuses while the old one holds the session
+    await sleep(1000);
+    try{ if(!(await apiM(mid, `alive?sessionId=${encodeURIComponent(sessionId)}`)).alive) break; }
+    catch(e){ /* keep waiting */ }
+  }
+  resume(mid, cwd, sessionId, false);   // picks up the machine's current account
+}
+
+async function stopSession(mid,cwd,sessionId){
+  if(!await uiConfirm(t("실행 중인 이 세션을 종료할까요?"))) return;
+  markStopping(sessionId, true);
+  try{
+    const r = await apiM(mid,"stop",{method:"POST",headers:{"Content-Type":"application/json"},
+                                     body:JSON.stringify({sessionId})});
+    if(!r.ok){ toast(t("종료 실패: ")+(r.reason||"")); markStopping(sessionId, false); return; }
+  }catch(e){ toast(t("오류: ")+e.message); markStopping(sessionId, false); return; }
+  toast(t("종료 중…"));
+  settleAfterStop(mid, cwd, sessionId);     // deliberately not awaited
+}
+async function delFolder(mid,cwd,count){
+  if(!await uiConfirm(`이 폴더의 세션 ${count}개를 모두 삭제할까요?\n${cwd}\n실행 중(live)은 건너뜁니다. 되돌릴 수 없습니다.`)) return;
+  try{ const r=await apiM(mid,"folder/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cwd})});
+    toast(`삭제 ${r.deleted} · 건너뜀(live) ${r.skipped_live}`); loadNodeFolders(mById(mid));
+    if(FOLDER_MACHINE===mid&&FOLDER===cwd) openFolder(mid,cwd); }catch(e){ toast(t("오류: ")+e.message); }
+}
+async function del(mid,cwd,sessionId,isLive,agent){
+  if(isLive) return toast(t("실행 중인 세션은 먼저 '종료' 후 삭제하세요"));
+  if(!await uiConfirm(t("이 세션을 삭제할까요? 되돌릴 수 없습니다."))) return;
+  try{ const r=await apiM(mid,`session?sessionId=${sessionId}${agent==="codex"?"&agent=codex":""}`,{method:"DELETE"});
+    if(r.ok){ toast(t("삭제됨")); openFolder(mid,cwd); loadNodeFolders(mById(mid)); } else toast(t("삭제 거부: ")+(r.reason||"")); }catch(e){ toast(t("오류: ")+e.message); }
+}
+
+// ---- orchestration manager ----
+async function openManager(reset){
+  if(reset && !await uiConfirm(t("현재 매니저 세션을 종료하고 새 세션으로 초기화할까요?"))) return;
+  toast(reset ? t("매니저 세션 초기화 중…") : t("매니저 세션 여는 중… (전 머신 총괄)"));
+  try{
+    const r = await (await fetch("/api/manager"+(reset?"?fresh=1":""))).json();
+    if(r.bridgeUrl){ window.open(r.bridgeUrl,"_blank"); toast(reset?t("매니저 세션 초기화됨"):(r.reused?t("매니저 세션(기존) 열림"):t("매니저 세션 시작됨"))); }
+    else toast(t("실패: ")+(r.error||"unknown"));
+  }catch(e){ toast(t("오류: ")+e.message); }
+}
+async function deleteManager(){
+  if(!await uiConfirm(t("매니저 세션을 삭제할까요? (대화 기록 삭제)"))) return;
+  toast(t("매니저 세션 삭제 중…"));
+  try{
+    const r = await (await fetch("/api/manager?delete=1")).json();
+    toast(r.ok ? t("매니저 세션 삭제됨") : t("실패: ")+(r.error||"unknown"));
+    loadRegistry();
+  }catch(e){ toast(t("오류: ")+e.message); }
+}
+
+// ---- add / rename / remove machine ----
+function openAddMachine(){
+  $("#enroll-cmd").textContent = `irm http://${location.host}/enroll | iex`;
+  $("#enroll-cmd-linux").textContent = `curl -fsSL http://${location.host}/enroll?os=linux | bash`;
+  $("#am-name").value=""; $("#am-host").value=""; $("#am-user").value=""; $("#am-port").value="22";
+  $("#addm").classList.add("show"); setTimeout(()=>$("#am-name").focus(),40);
+}
+function closeAddM(){ $("#addm").classList.remove("show"); }
+function copyCmd(el){ try{ navigator.clipboard.writeText(el.textContent); toast("복사됨"); }catch(e){ toast("선택해서 복사하세요"); } }
+async function submitAddM(){
+  const name=$("#am-name").value.trim(), host=$("#am-host").value.trim(), user=$("#am-user").value.trim(), port=$("#am-port").value.trim()||"22";
+  if(!host||!user) return toast("호스트/IP 와 SSH 유저는 필수입니다");
+  closeAddM(); toast("등록 + 배포 시작… (수십 초)");
+  try{
+    const r=await (await fetch("/api/machines/add",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name:name||host,host,sshUser:user,sshPort:+port})})).json();
+    if(r.error) return toast(t("실패: ")+r.error);
+    for(let i=0;i<40;i++){ await sleep(3000); await loadRegistry();
+      const m=mById(r.id); if(m&&m.agentReady){ try{ await apiM(r.id,"folders"); toast("배포 완료: "+(m.name||r.id)); return; }catch(e){} } }
+    toast("배포 진행 중 — 잠시 후 새로고침하세요");
+  }catch(e){ toast(t("오류: ")+e.message); }
+}
+async function renameMachine(id,cur){
+  const name=await uiPrompt("새 이름(닉네임)",cur,"이름 변경");
+  if(name===null||!name.trim()) return;
+  try{ const r=await (await fetch("/api/machines/rename",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,name:name.trim()})})).json();
+    if(r.ok){ toast(t("이름 변경됨")); loadRegistry(); } else toast(t("실패: ")+(r.error||"")); }catch(e){ toast(t("오류: ")+e.message); }
+}
+async function removeMachine(id,name){
+  if(!await uiConfirm(`'${name}' 을(를) 목록에서 제거할까요?\n원격 에이전트·세션은 그대로 남고 등록만 해제됩니다.`)) return;
+  try{ const r=await (await fetch("/api/machines/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})})).json();
+    if(r.ok){ toast(t("제거됨")); if(FOLDER_MACHINE===id){ FOLDER=null; $("#main").innerHTML='<div class="empty">머신이 제거되었습니다.</div>'; } loadRegistry(); } else toast("실패"); }catch(e){ toast(t("오류: ")+e.message); }
+}
+
+initLang().then(()=>loadRegistry());
+</script>
 </body>
 </html>

@@ -243,8 +243,12 @@ def _make_handler(cfg: dict):
                 return self._serve_static("index.html")
             if u.path == "/rb":
                 return self._serve_static("rb.html")
-            if u.path == "/classic":          # the single-file UI this one replaced
-                return self._serve_static("classic.html")
+            # The rebuilt UI is tried at /next while the single-file one stays
+            # the default; once they trade places the old one answers /classic.
+            if u.path == "/next":
+                return self._serve_static("next.html" if static_file("next.html") else "index.html")
+            if u.path == "/classic":
+                return self._serve_static("classic.html" if static_file("classic.html") else "index.html")
             if u.path.startswith("/static/"):
                 return self._serve_static(u.path[len("/static/"):])
             if u.path == "/api/machines":
