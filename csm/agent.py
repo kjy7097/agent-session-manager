@@ -248,6 +248,22 @@ class Agent:
         self._mark_herdr(rows)
         return {"sessions": rows, "activeAccount": accounts.active()}
 
+    def live(self) -> dict:
+        """What runs on this machine now, across folders."""
+        rows = common.list_live()
+        for r in rows:
+            r.setdefault("agent", "claude")
+        self._mark_herdr(rows)
+        return {"sessions": rows, "activeAccount": accounts.active()}
+
+    def recent(self, limit: int = 12) -> dict:
+        """The sessions last active on this machine, across folders."""
+        rows = common.list_recent(limit)
+        for r in rows:
+            r.setdefault("agent", "claude")
+        self._mark_herdr(rows)
+        return {"sessions": rows, "activeAccount": accounts.active()}
+
     def _mark_herdr(self, rows: list) -> None:
         """Tag session rows that run in a herdr pane. herdr only annotates: a
         session is listed from its jsonl or rollout whether or not herdr runs
@@ -840,6 +856,14 @@ def _make_handler(agent: Agent):
             with_codex = (q.get("codex") or ["1"])[0] != "0"
             if u.path == "/folders":
                 return self._send(agent.folders(with_codex))
+            if u.path == "/live":
+                return self._send(agent.live())
+            if u.path == "/recent":
+                try:
+                    lim = max(1, min(50, int((q.get("limit") or ["12"])[0])))
+                except ValueError:
+                    lim = 12
+                return self._send(agent.recent(lim))
             if u.path == "/alive":
                 sid = (q.get("sessionId") or [""])[0]
                 return self._send({"alive": any(x.get("session_id") == sid

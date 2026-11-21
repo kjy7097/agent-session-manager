@@ -482,40 +482,102 @@ def list_sessions_for_cwd(cwd: str) -> list[dict]:
                         continue
                 elif fc is None or _realpath(fc) != target:
                     continue
-                row = parse_session(f)
-                row["account"] = accts.get(row["session_id"])
-                ls = live.get(row["session_id"])
-                row["is_live"] = ls is not None
-                if ls and ls.get("bridge_session_id"):
-                    row["bridge_url"] = bridge_url(ls["bridge_session_id"])
-                elif row.get("bridge_session_id"):
-                    row["bridge_url"] = bridge_url(row["bridge_session_id"])
-                else:
-                    row["bridge_url"] = None
-                if names.get(row["session_id"]):
-                    row["title"] = names[row["session_id"]]
+                row = _session_row(f, live, names, accts)
                 rows.append(row)
                 seen.add(row["session_id"])
     # fold in just-opened live sessions that have no jsonl yet
     for sid, s in live.items():
         if sid in seen or not s.get("cwd") or _realpath(s["cwd"]) != target:
             continue
-        rows.append(
-            {
-                "session_id": sid,
-                "cwd": s["cwd"],
-                "title": names.get(sid) or "(활성 세션)",
-                "first_prompt": "",
-                "last_activity": (s.get("updated_at") or 0) / 1000.0,
-                "msg_count": 0,
-                "git_branch": "",
-                "is_remote_control": bool(s.get("bridge_session_id")),
-                "bridge_session_id": s.get("bridge_session_id"),
-                "is_live": True,
-                "bridge_url": bridge_url(s["bridge_session_id"]) if s.get("bridge_session_id") else None,
-            }
-        )
+        rows.append(_stub_row(sid, s, names))
     rows.sort(key=lambda r: r["last_activity"], reverse=True)
+    from . import scancache
+    scancache.flush("claude")
+    return rows
+
+
+def _session_row(f: Path, live: dict, names: dict, accts: dict) -> dict:
+    """A transcript's picker row plus what only this machine knows: whether it
+    runs now and in what state, where to open it, the user's own name for it.
+    `live` is {session id: live_sessions() entry}."""
+    row = parse_session(f)
+    sid = row["session_id"]
+    row["account"] = accts.get(sid)
+    ls = live.get(sid)
+    row["is_live"] = ls is not None
+    if ls:
+        row["status"] = ls.get("status")
+        row["waiting_for"] = ls.get("waiting_for")
+    bridge = (ls or {}).get("bridge_session_id") or row.get("bridge_session_id")
+    row["bridge_url"] = bridge_url(bridge) if bridge else None
+    if names.get(sid):
+        row["title"] = names[sid]
+    return row
+
+
+def _stub_row(sid: str, s: dict, names: dict) -> dict:
+    """A session that runs but has written no transcript yet."""
+    return {
+        "session_id": sid,
+        "cwd": s.get("cwd") or "",
+        "title": names.get(sid) or "(활성 세션)",
+        "first_prompt": "",
+        "last_activity": (s.get("updated_at") or 0) / 1000.0,
+        "msg_count": 0,
+        "git_branch": "",
+        "is_remote_control": bool(s.get("bridge_session_id")),
+        "bridge_session_id": s.get("bridge_session_id"),
+        "is_live": True,
+        "status": s.get("status"),
+        "waiting_for": s.get("waiting_for"),
+        "bridge_url": bridge_url(s["bridge_session_id"]) if s.get("bridge_session_id") else None,
+    }
+
+
+def list_live() -> list[dict]:
+    """Every session running on this machine now, whatever its folder, as
+    picker rows. The first screen is "what is running and what waits for me",
+    which the per-folder listing can only answer one folder at a time."""
+    names, accts = session_names(), session_accounts()
+    rows = []
+    for s in live_sessions():
+        sid = s.get("session_id")
+        if not sid:
+            continue
+        f = find_session_file(sid)
+        row = _session_row(f, {sid: s}, names, accts) if f else _stub_row(sid, s, names)
+        row["cwd"] = row.get("cwd") or s.get("cwd") or ""
+        row["started_at"] = (s.get("started_at") or 0) / 1000.0
+        rows.append(row)
+    rows.sort(key=lambda r: r["last_activity"] or 0, reverse=True)
+    from . import scancache
+    scancache.flush("claude")
+    return rows
+
+
+def list_recent(limit: int = 12) -> list[dict]:
+    """The sessions last written to on this machine, across every folder,
+    newest first. Only the newest `limit` transcripts are summarised; the rest
+    cost one stat each."""
+    pdir = projects_dir()
+    if not pdir.is_dir():
+        return []
+    files = []
+    for f in pdir.glob("*/*.jsonl"):
+        try:
+            files.append((f.stat().st_mtime, f))
+        except OSError:
+            continue
+    files.sort(key=lambda x: x[0], reverse=True)
+    live = {s["session_id"]: s for s in live_sessions() if s.get("session_id")}
+    names, accts = session_names(), session_accounts()
+    rows = []
+    for _, f in files:
+        if len(rows) >= limit:
+            break
+        row = _session_row(f, live, names, accts)
+        if row.get("cwd"):          # a stub with no cwd cannot be opened from a list
+            rows.append(row)
     from . import scancache
     scancache.flush("claude")
     return rows
