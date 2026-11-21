@@ -56,7 +56,10 @@ def find_binary(override: str | None = None) -> str | None:
     home = Path.home()
     if IS_WIN:
         local = Path(os.environ.get("LOCALAPPDATA") or (home / "AppData" / "Local"))
-        places = [local / "herdr" / "bin" / "herdr.exe", local / "Programs" / "herdr" / "herdr.exe",
+        # install.ps1 puts it in Programs\Herdr\bin and adds that to the user
+        # PATH, which a scheduled task started before the install never sees
+        places = [local / "Programs" / "Herdr" / "bin" / "herdr.exe",
+                  local / "herdr" / "bin" / "herdr.exe", local / "Programs" / "herdr" / "herdr.exe",
                   home / ".local" / "bin" / "herdr.exe", home / ".cargo" / "bin" / "herdr.exe"]
     else:
         places = [Path("/opt/homebrew/bin/herdr"), Path("/usr/local/bin/herdr"),
