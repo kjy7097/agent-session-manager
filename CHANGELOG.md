@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`/live` and `/recent` on the agent.** What runs on a machine now, and the
+  sessions last active there, across folders, in one call each. Rows of a
+  running session carry its `status` and `waiting_for`.
 - **herdr panes show up next to sessions.** Each agent watches
   [herdr](https://herdr.dev) when it is installed: the machine header counts
   its agents and how many are blocked on an approval or a question, a session
@@ -31,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   minutes; what was closed is listed as `autoClosed` in `/health`.
 
 ### Changed
+- **A new web UI, built for the phone.** The first screen is *Now*: every
+  session running on any machine, the ones waiting for an answer on top, then
+  the sessions last worked on; opening one is a single tap instead of machine,
+  folder, card, button. A session card has one main button (Open while it
+  runs, Resume otherwise) and a `⋯` menu for the rest, where there used to be
+  nine buttons of equal weight. On a phone there is a tab bar (Now, Folders,
+  Search), panels are bottom sheets that the back button closes, and the
+  defaults, language, accounts and machines moved into one Settings sheet.
+  Search has its own page and looks through folders and conversations as you
+  type. A session's tab now opens from the tap itself and is sent to the
+  session when it is ready, so phone browsers no longer block it. Light and
+  dark follow the system. The UI is split into modules under `web/js`, with
+  no handlers built into HTML strings (a quote in a path could break a
+  button). The previous UI stays at `/classic`.
 - **Moving a session to another machine now copies it.** The session stays on
   the machine it came from as well, instead of being put away in
   `~/.claude/.csm-moved/`, and from then on the two carry on separately. A

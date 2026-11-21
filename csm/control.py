@@ -201,6 +201,21 @@ def _move_job(job, registry, src, dst, sid, cwd):
             pass
 
 
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+
+
+def static_file(name: str) -> Path | None:
+    """A file of the web UI by its path under web/, or None: only the kinds
+    the UI is made of, and nothing outside that folder."""
+    try:
+        f = (WEB_DIR / name).resolve()
+        f.relative_to(WEB_DIR.resolve())
+    except (OSError, ValueError):
+        return None
+    return f if f.suffix in STATIC_TYPES and f.is_file() else None
+
+
 def _make_handler(cfg: dict):
     registry = {"by_id": {}, "cfg": cfg}
 
@@ -228,6 +243,10 @@ def _make_handler(cfg: dict):
                 return self._serve_static("index.html")
             if u.path == "/rb":
                 return self._serve_static("rb.html")
+            if u.path == "/classic":          # the single-file UI this one replaced
+                return self._serve_static("classic.html")
+            if u.path.startswith("/static/"):
+                return self._serve_static(u.path[len("/static/"):])
             if u.path == "/api/machines":
                 return self._json({"machines": refresh()})
             if u.path == "/enroll":
@@ -616,12 +635,12 @@ def _make_handler(cfg: dict):
             self.wfile.write(data)
 
         def _serve_static(self, name):
-            f = WEB_DIR / name
-            if not f.is_file():
+            f = static_file(name)
+            if f is None:
                 return self._json({"error": "ui not found"}, 404)
             data = f.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", STATIC_TYPES[f.suffix])
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store, must-revalidate")
             self.end_headers()

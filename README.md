@@ -59,15 +59,18 @@ all from one browser tab. No more SSHing into each box and typing
   days with `"closeIdleDays"` in a machine's agent config (`0` turns it off).
 - **Rewind & cross-agent switch** — branch a new session from any point in a
   transcript, or continue the conversation in the *other* agent (🟧 Claude ↔ 🟢 Codex).
+- **Now** — the first screen lists what is running on every machine, the
+  sessions waiting for an answer on top, then the ones last worked on. One tap
+  opens or resumes one; everything else about a session is in its `⋯` menu.
 - **Browse by folder**, per machine; **search sessions** by title *and conversation
   content*; **preview** a transcript before resuming.
 - **Claude accounts** — keep several logins per machine and switch which one new
   sessions use from the web UI; sign in there too, by opening the link and
   pasting the code back. Session history stays shared across accounts. Each
-  machine shows its account in the sidebar, and a session opened under an
+  machine shows its account next to its name, and a session opened under an
   older account can be moved onto the current one in one click.
-- **Search everything** — one box in the sidebar. Typing filters the folder list
-  of every machine at once; Enter searches *all sessions on all machines*, each
+- **Search everything** — one box on the Search page. Typing lists the matching
+  folders of every machine at once and then searches *all sessions on all machines*, each
   agent scanning its own disk in parallel and returning only the hits, with a
   snippet showing where the term appeared. It looks at what was said and done
   — the conversation, thinking, tool calls and their output — not at the
@@ -79,8 +82,10 @@ all from one browser tab. No more SSHing into each box and typing
   credential/encrypted files. Edit anywhere; it propagates.
 - **Survives reboots** — agents run as OS services (Windows Task Scheduler /
   Linux systemd / macOS launchd); the control plane + tunnels run under launchd.
-- **Korean/English UI** — 🌐 toggle; the preference persists server-side.
-- Single static web UI (vanilla JS), mobile-friendly. Pure Python 3 standard
+- **Korean/English UI** — chosen in Settings; the preference persists server-side.
+- Static web UI (plain JS modules, no build step), laid out for a phone first:
+  a tab bar, sheets that the back button closes, light and dark. The previous
+  single-file UI stays at `/classic`. Pure Python 3 standard
   library on the backend (plus `pywinpty` on Windows agents).
 
 ### Duplicate Codex sessions
