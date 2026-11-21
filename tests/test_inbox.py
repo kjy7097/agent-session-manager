@@ -166,6 +166,12 @@ class LaunchStatusTest(unittest.TestCase):
         self.assertEqual(self.agent.talkable("NEW"), (None, None))
         self.assertEqual(self.agent.launch_status("tok")["state"], "ready")
 
+    def test_an_unwatched_launch_stops_holding_off_updates(self):
+        # nobody polled it, so it never left "spawning"
+        agent_mod._launches["tok"] = {"state": "spawning", "started": 1000.0, "timeout": 45}
+        self.assertTrue(Agent._spawning(now=1030.0))
+        self.assertFalse(Agent._spawning(now=1000.0 + 45 + 61))
+
 
 class TalkableTest(unittest.TestCase):
     def test_talkable_finds_resolved_record(self):

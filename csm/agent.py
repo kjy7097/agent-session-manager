@@ -214,7 +214,7 @@ class Agent:
             # what the control plane compares against its committed code
             "codeFiles": updater.LOADED,
             # a restart now would lose track of these launches
-            "busy": any(r.get("state") == "spawning" for r in list(_launches.values())),
+            "busy": self._spawning(),
             "claudeUpdate": updater.claude_status(),
             "autoClosed": list(_auto_closed),
             "herdr": self.herdr.summary(),
@@ -522,6 +522,15 @@ class Agent:
         except OSError:
             pass
         return {"token": token, "timeout": timeout}
+
+    @staticmethod
+    def _spawning(now: float | None = None) -> bool:
+        """A launch is settled only when someone polls its status, so one the
+        UI stopped watching stays "spawning" for good. Past its timeout it can
+        no longer be lost by a restart and must not hold off updates."""
+        now = time.time() if now is None else now
+        return any(r.get("state") == "spawning" and now - r.get("started", 0) < r.get("timeout", 45) + 60
+                   for r in list(_launches.values()))
 
     def launch_status(self, token: str) -> dict:
         with _lock:
