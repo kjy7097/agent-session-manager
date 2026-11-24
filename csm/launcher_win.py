@@ -86,6 +86,10 @@ def main() -> int:
         return 2
 
     argv = [claude_path, "--remote-control", name]
+    # Sessions opened from the manager skip permission prompts (user's
+    # standing choice, 2026-11-24). skipDangerousModePermissionPrompt in each
+    # machine's settings.json keeps the bypass warning from blocking the launch.
+    argv += ["--dangerously-skip-permissions"]
     if model:
         argv += ["--model", model]
     if effort:
