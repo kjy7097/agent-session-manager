@@ -5,17 +5,26 @@ each skill (per-skill last-write-wins by mtime). The user edits skills anywhere;
 this propagates the latest everywhere — no manual "what's newest / push where".
 
 Secret/credential files are never compared or transferred (see skills.py).
+
+Safeguards (after the 2026-11-25 incident, when 0-byte files won on mtime and
+were copied to every machine):
+- A version that empties a file another machine still has content for is not
+  pushed. The skill is held back and reported, to be fixed by hand.
+- If the local skills folder is a git repo, it is committed (and pushed) before
+  and after every run, so any bad state is one `git checkout` away.
 Run once: python -m csm.skillsync   |   periodically via a launchd StartInterval job.
 """
 
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
 
+from .common import skills_dir
 from .config import load_config
 
 
@@ -39,8 +48,48 @@ def _req(m: dict, path: str, method: str = "GET", payload=None, timeout: int = 1
         return json.load(r)
 
 
+def emptied(winner: dict, others: list[dict]) -> list[str]:
+    """Files the winner has as 0 bytes while another machine has them with
+    content. Such a version is a damaged copy, not an edit to spread."""
+    sizes = {f["rel"]: f["size"] for f in winner.get("files") or []}
+    bad = set()
+    for o in others:
+        for f in o.get("files") or []:
+            if f["size"] > 0 and sizes.get(f["rel"]) == 0:
+                bad.add(f["rel"])
+    return sorted(bad)
+
+
+def git_snapshot(msg: str, push: bool = True) -> str:
+    """Commit the local skills folder if it is a git repo; push if asked.
+    Best effort: a git problem never stops the sync."""
+    d = skills_dir()
+    if not (d / ".git").exists():
+        return "no-repo"
+    def git(*a, timeout=60):
+        return subprocess.run(["git", "-C", str(d), *a], capture_output=True, text=True, timeout=timeout)
+    try:
+        git("add", "-A")
+        if git("diff", "--cached", "--quiet").returncode == 0:
+            return "clean"
+        r = git("-c", "user.name=csm-skillsync", "-c", "user.email=csm@localhost",
+                "commit", "-q", "-m", msg)
+        if r.returncode != 0:
+            return "commit failed: " + (r.stderr or r.stdout).strip()[:200]
+        if push:
+            r = git("push", "-q", timeout=120)
+            if r.returncode != 0:
+                return "committed, push failed: " + r.stderr.strip()[:200]
+        return "committed"
+    except Exception as e:
+        return f"git error: {e}"
+
+
 def sync(include_empty: bool = True) -> dict:
     cfg = load_config()
+    before = git_snapshot("skillsync: 동기화 전 상태 " + time.strftime("%Y-%m-%d %H:%M"))
+    if before not in ("clean", "no-repo", "committed"):
+        print(f"[skillsync] git (before): {before}", file=sys.stderr)
     machines = _machines(cfg)
     lists = {}
     for m in machines:
@@ -67,7 +116,7 @@ def sync(include_empty: bool = True) -> dict:
             lists[mid].pop(n, None)
     names = set().union(*[set(lists[m["id"]]) for m in online]) if online else set()
 
-    pushes, errors = 0, 0
+    pushes, errors, held = 0, 0, {}
     # Skills that stay on each machine as installed, e.g. gstack, which
     # carries 1.4GB of platform-specific binaries and breaks the transfer.
     local = set(cfg.get("skillsNoSync") or [])
@@ -75,6 +124,11 @@ def sync(include_empty: bool = True) -> dict:
         owners = [mid for mid in by_id if name in lists[mid]]
         winner = max(owners, key=lambda mid: lists[mid][name]["mtime"])
         whash = lists[winner][name]["hash"]
+        bad = emptied(lists[winner][name], [lists[m][name] for m in owners if m != winner])
+        if bad:
+            held[name] = {"winner": winner, "emptied": bad}
+            print(f"[skillsync] HOLD {name}: newest copy on {winner} has emptied {bad}", file=sys.stderr)
+            continue
         # all online machines converge to the newest version of each skill
         targets = [mid for mid in by_id
                    if (lists[mid].get(name) or {}).get("hash") != whash]
@@ -100,6 +154,20 @@ def sync(include_empty: bool = True) -> dict:
         "pushes": pushes,
         "errors": errors,
     }
+    if held:
+        summary["held"] = held
+        ntfy = (cfg.get("notify") or {}).get("ntfy") or {}
+        if ntfy.get("url") and ntfy.get("topic"):
+            try:
+                from .notify import send_ntfy
+                send_ntfy(ntfy, {"title": "스킬 동기화 보류",
+                                 "message": "; ".join(f"{n}: {h['winner']}에서 {', '.join(h['emptied'])}이(가) 비어 있음"
+                                                      for n, h in held.items())})
+            except Exception as e:
+                print(f"[skillsync] notify failed: {e}", file=sys.stderr)
+    after = git_snapshot("skillsync: 동기화 후 상태 " + time.strftime("%Y-%m-%d %H:%M"))
+    if after not in ("clean", "no-repo", "committed"):
+        summary["git"] = after
     print("[skillsync] " + json.dumps(summary, ensure_ascii=False))
     return summary
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -100,7 +101,13 @@ def write_skills(base: Path, payload: dict) -> dict:
                 continue
             target = sd.joinpath(*parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(base64.b64decode(b64))
+            # Write a dot-named temp file, then swap it in. Writing straight
+            # into the target truncates it first, so a failed write left a
+            # 0-byte file that the next sync took as the newest version and
+            # copied to every machine (2026-11-25). Dot names are never listed.
+            tmp = target.with_name("." + target.name + ".csm-tmp")
+            tmp.write_bytes(base64.b64decode(b64))
+            os.replace(tmp, target)
             written += 1
     return {"ok": True, "written": written, "names": names}
 
