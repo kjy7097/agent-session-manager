@@ -130,7 +130,8 @@ def mirror(cfg: dict, held: dict) -> list[str]:
                     tar.add(str(f), arcname=rel)
             b64 = base64.b64encode(buf.getvalue()).decode()
             # no double quotes inside: the command passes through Windows cmd on the jump host
-            remote = ("set -e; d=$HOME/.claude/skills; t=$d/.csm-mirror-%s; rm -rf $t; mkdir -p $t; "
+            # $$: 동시에 도는 동기화끼리 임시 폴더가 겹치지 않게(2026-11-28 한 번 충돌)
+            remote = ("set -e; d=$HOME/.claude/skills; t=$d/.csm-mirror-%s-$$; rm -rf $t; mkdir -p $t; "
                       "base64 -d | tar xzf - -C $t; rm -rf $d/%s; mv $t $d/%s; echo ok") % (name, name, name)
             cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=12", m["via"],
                    f'ssh -o BatchMode=yes -o ConnectTimeout=12 {m["target"]} "{remote}"']
