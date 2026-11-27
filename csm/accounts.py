@@ -450,6 +450,17 @@ def login_code(token: str, code: str) -> dict:
     if rec is None:
         return {"error": "unknown or expired login"}
     proc = rec["proc"]
+    # claude 2.1.33x는 브라우저에서 승인하면 코드를 기다리지 않고 스스로 끝낼 때가 있다(2026-11-28 집 PC).
+    # 그때 코드를 쓰려 하면 실패하지만 로그인은 이미 된 것이라, 실제 상태로 판단한다.
+    if proc.poll() is not None:
+        with _lock:
+            _logins.pop(token, None)
+        seed_config(rec["name"])
+        known_orgs()
+        if status(rec["name"]).get("loggedIn"):
+            return {"ok": True, "account": _row(rec["name"]), "note": "login had already completed"}
+        return {"error": "login is no longer running",
+                "output": rec["output"].decode("utf-8", "replace")[-400:]}
     try:
         proc.stdin.write((code.strip() + "\n").encode())
         proc.stdin.flush()
