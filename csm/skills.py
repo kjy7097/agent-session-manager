@@ -29,6 +29,13 @@ def is_secret(rel: str) -> bool:
     return bool(_SECRET.search(rel))
 
 
+def _is_cache(rel: str) -> bool:
+    """Python bytecode each machine writes for itself. It differs by Python
+    version, so syncing it kept three skills 'changed' on every run (2026-11-28)
+    and rewrote their files, dropping the executable bit."""
+    return "/__pycache__/" in ("/" + rel + "/") or rel.endswith((".pyc", ".pyo"))
+
+
 def _iter_skill_dirs(base: Path):
     if not base.is_dir():
         return
@@ -47,7 +54,7 @@ def _skill_files(d: Path):
     for f in d.rglob("*"):
         if f.is_file():
             rel = f.relative_to(d).as_posix()
-            if is_secret(rel) or "/." in ("/" + rel):
+            if is_secret(rel) or "/." in ("/" + rel) or _is_cache(rel):
                 continue
             found.append((rel, f))
     yield from sorted(found, key=lambda x: x[0])
@@ -112,7 +119,19 @@ def write_skills(base: Path, payload: dict) -> dict:
             # 0-byte file that the next sync took as the newest version and
             # copied to every machine (2026-11-25). Dot names are never listed.
             tmp = target.with_name("." + target.name + ".csm-tmp")
-            tmp.write_bytes(base64.b64decode(b64))
+            data = base64.b64decode(b64)
+            tmp.write_bytes(data)
+            # Keep the file runnable: the temp file is created 0644, so carry over
+            # the old mode, and make a new script with a #! line executable
+            # (2026-11-28: herdr-orchestrate/bin/orch.sh lost +x and its shims stopped).
+            if os.name != "nt":
+                try:
+                    mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
+                    if data[:2] == b"#!":
+                        mode |= (mode & 0o444) >> 2      # x wherever it is readable
+                    os.chmod(tmp, mode)
+                except OSError:
+                    pass
             os.replace(tmp, target)
             written += 1
     return {"ok": True, "written": written, "names": names}

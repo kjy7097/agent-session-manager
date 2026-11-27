@@ -36,3 +36,23 @@ def test_list_order_is_plain_string_order(tmp_path):
     (d / "scripts" / "x.py").write_text("b")
     files = [f["rel"] for f in skills.list_skills(tmp_path)[0]["files"]]
     assert files == ["SKILL.md", "scripts/x.py"]
+
+
+def test_cache_files_are_not_synced(tmp_path):
+    d = tmp_path / "sk"
+    (d / "bin" / "__pycache__").mkdir(parents=True)
+    (d / "bin" / "x.py").write_text("print(1)")
+    (d / "bin" / "__pycache__" / "x.cpython-39.pyc").write_bytes(b"\0")
+    assert [f["rel"] for f in skills.list_skills(tmp_path)[0]["files"]] == ["bin/x.py"]
+
+
+def test_write_keeps_scripts_executable(tmp_path):
+    import base64, os, stat
+    payload = {"sk": {"bin/run.sh": base64.b64encode(b"#!/bin/sh\necho hi\n").decode(),
+                      "doc.md": base64.b64encode(b"text").decode()}}
+    skills.write_skills(tmp_path, payload)
+    assert os.stat(tmp_path / "sk" / "bin" / "run.sh").st_mode & stat.S_IXUSR
+    assert not os.stat(tmp_path / "sk" / "doc.md").st_mode & stat.S_IXUSR
+    os.chmod(tmp_path / "sk" / "doc.md", 0o755)       # an existing mode is carried over
+    skills.write_skills(tmp_path, payload)
+    assert os.stat(tmp_path / "sk" / "doc.md").st_mode & stat.S_IXUSR
