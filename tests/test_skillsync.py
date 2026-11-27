@@ -26,3 +26,13 @@ def test_write_skills_replaces_without_leaving_temp(tmp_path):
     # the temp name is a dotfile, so a leftover would never be listed or synced
     (tmp_path / "s" / ".x.py.csm-tmp").write_text("junk")
     assert [f["rel"] for f in skills.list_skills(tmp_path)[0]["files"]] == ["x.py"]
+
+
+def test_list_order_is_plain_string_order(tmp_path):
+    """Hash must not depend on how the OS sorts paths (Windows ignores case)."""
+    d = tmp_path / "sk"
+    (d / "scripts").mkdir(parents=True)
+    (d / "SKILL.md").write_text("a")
+    (d / "scripts" / "x.py").write_text("b")
+    files = [f["rel"] for f in skills.list_skills(tmp_path)[0]["files"]]
+    assert files == ["SKILL.md", "scripts/x.py"]

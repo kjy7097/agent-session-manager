@@ -85,6 +85,72 @@ def git_snapshot(msg: str, push: bool = True) -> str:
         return f"git error: {e}"
 
 
+def mirror(cfg: dict, held: dict) -> list[str]:
+    """Copy chosen skills one way to machines that have no CSM agent, over SSH.
+
+    cfg["skillMirrors"] = [{"id": "pdtech-gpu-server", "via": "company",
+                            "target": "pdtech-gpu-server", "skills": ["herdr-orchestrate"]}]
+    `via` is an ssh host this machine can reach whose own ssh config knows
+    `target` (the target only trusts the jump machine's key). The target must
+    run a POSIX shell with tar and base64. Each skill is swapped in whole from a
+    temp folder, and only when its content changed since the last copy (state
+    in ~/.csm-run/skillmirror.json). A skill held back for emptied files, or
+    with any 0-byte file, is not copied (2026-11-09, 2026-11-25 incidents)."""
+    import base64
+    import io
+    import tarfile
+    from pathlib import Path
+    from .skills import _skill_files, list_skills
+    out = []
+    mirrors = cfg.get("skillMirrors") or []
+    if not mirrors:
+        return out
+    state_f = Path.home() / ".csm-run" / "skillmirror.json"
+    try:
+        state = json.loads(state_f.read_text())
+    except (OSError, ValueError):
+        state = {}
+    base = skills_dir()
+    listed = {s["name"]: s for s in list_skills(base)}
+    for m in mirrors:
+        for name in m.get("skills") or []:
+            info = listed.get(name)
+            key = f"{m['id']}/{name}"
+            if not info:
+                out.append(f"{key}: no such skill here")
+                continue
+            if name in held or any(f["size"] == 0 for f in info["files"]):
+                out.append(f"{key}: HOLD (empty file)")
+                continue
+            if state.get(key) == info["hash"]:
+                continue
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+                for rel, f in _skill_files(base / name):
+                    tar.add(str(f), arcname=rel)
+            b64 = base64.b64encode(buf.getvalue()).decode()
+            # no double quotes inside: the command passes through Windows cmd on the jump host
+            remote = ("set -e; d=$HOME/.claude/skills; t=$d/.csm-mirror-%s; rm -rf $t; mkdir -p $t; "
+                      "base64 -d | tar xzf - -C $t; rm -rf $d/%s; mv $t $d/%s; echo ok") % (name, name, name)
+            cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=12", m["via"],
+                   f'ssh -o BatchMode=yes -o ConnectTimeout=12 {m["target"]} "{remote}"']
+            try:
+                r = subprocess.run(cmd, input=b64 + "\n", capture_output=True, text=True, timeout=180)
+                if r.returncode == 0 and "ok" in r.stdout:
+                    state[key] = info["hash"]
+                    out.append(f"{key}: copied")
+                else:
+                    out.append(f"{key}: failed {(r.stderr or r.stdout).strip()[-200:]}")
+            except (OSError, subprocess.SubprocessError) as e:
+                out.append(f"{key}: failed {e}")
+    try:
+        state_f.parent.mkdir(parents=True, exist_ok=True)
+        state_f.write_text(json.dumps(state, indent=1))
+    except OSError:
+        pass
+    return out
+
+
 def sync(include_empty: bool = True) -> dict:
     cfg = load_config()
     before = git_snapshot("skillsync: 동기화 전 상태 " + time.strftime("%Y-%m-%d %H:%M"))
@@ -165,6 +231,9 @@ def sync(include_empty: bool = True) -> dict:
                                                       for n, h in held.items())})
             except Exception as e:
                 print(f"[skillsync] notify failed: {e}", file=sys.stderr)
+    mirrored = mirror(cfg, held)
+    if mirrored:
+        summary["mirror"] = mirrored
     after = git_snapshot("skillsync: 동기화 후 상태 " + time.strftime("%Y-%m-%d %H:%M"))
     if after not in ("clean", "no-repo", "committed"):
         summary["git"] = after

@@ -38,13 +38,19 @@ def _iter_skill_dirs(base: Path):
 
 
 def _skill_files(d: Path):
-    """Yield (rel, Path) for non-secret regular files in a skill dir."""
-    for f in sorted(d.rglob("*")):
+    """Yield (rel, Path) for non-secret regular files in a skill dir, ordered by
+    `rel` as a plain string. Sorting Path objects is case-insensitive on Windows
+    and case-sensitive elsewhere, so the same files hashed in a different order
+    there: every run saw a difference that was not there and copied ~48 skills
+    again, which also kept the Windows copies newest by mtime (2026-11-27)."""
+    found = []
+    for f in d.rglob("*"):
         if f.is_file():
             rel = f.relative_to(d).as_posix()
             if is_secret(rel) or "/." in ("/" + rel):
                 continue
-            yield rel, f
+            found.append((rel, f))
+    yield from sorted(found, key=lambda x: x[0])
 
 
 def list_skills(base: Path) -> list[dict]:
