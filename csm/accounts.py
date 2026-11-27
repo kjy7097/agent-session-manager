@@ -213,7 +213,16 @@ def _row(name: str) -> dict:
         "subscriptionType": st.get("subscriptionType"),
         "authMethod": st.get("authMethod"),
         "error": st.get("error"),
+        "usage": _usage(name) if st.get("loggedIn") else None,
     }
+
+
+def _usage(name: str):
+    try:
+        from . import usage
+        return usage.get(name)
+    except Exception as e:          # usage is a nice-to-have; never break the account list
+        return {"ok": False, "error": str(e)}
 
 
 def list_accounts() -> dict:

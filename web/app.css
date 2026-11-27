@@ -252,6 +252,14 @@ label.inline > span { flex:0 0 auto; }
 .arow-name { font-weight:600; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 .arow-sub { font-size:12.5px; color:var(--muted); word-break:break-all; margin-top:2px; }
 .arow-btns { display:flex; gap:6px; align-items:center; }
+.arow-usage { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:6px; font-size:12px; }
+.ugauge { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+.ugauge .ulabel { color:var(--muted); }
+.ugauge .ubar { width:52px; height:6px; border-radius:3px; background:var(--border); overflow:hidden; display:inline-block; }
+.ugauge .ubar i { display:block; height:100%; background:var(--ok); }
+.ugauge.warn .ubar i { background:var(--warn); } .ugauge.warn b { color:var(--warn); }
+.ugauge.bad .ubar i { background:var(--danger); } .ugauge.bad b { color:var(--danger); }
+.ugauge .muted, .arow-usage .muted { color:var(--muted); }
 
 /* toast, busy */
 #toast { position:fixed; left:50%; bottom:calc(74px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:60; max-width:min(92vw,520px);

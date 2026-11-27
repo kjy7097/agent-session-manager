@@ -144,6 +144,26 @@ on("accounts", d => openAccounts(d.mid));
 on("acct-machine", (d, el) => openAccounts(el.value));
 on("acct-close", () => closeSheet("acct"));
 
+// Plan usage of one login (5-hour, weekly, weekly Fable) with time to reset.
+// Shared by every machine signed in to the same account, so it reads the same everywhere.
+function untilText(ts) {
+  if (!ts) return "";
+  let s = Math.floor(ts - Date.now() / 1000);
+  if (s <= 0) return t("곧");
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d${h}h` : (h ? `${h}h${String(m).padStart(2, "0")}m` : `${m}m`);
+}
+function usageHtml(u) {
+  if (!u) return "";
+  if (!u.ok) return `<div class="arow-usage"><span class="muted">${esc(t("사용량 못 읽음"))}: ${esc(u.error || "?")}</span></div>`;
+  const cell = (label, p, ts) => p == null ? "" : `<span class="ugauge ${p >= 90 ? "bad" : p >= 70 ? "warn" : "ok"}">
+      <span class="ulabel">${esc(label)}</span><span class="ubar"><i style="width:${Math.min(100, p)}%"></i></span>
+      <b>${p}%</b><span class="muted">${esc(untilText(ts))}</span></span>`;
+  const age = Math.floor((Date.now() / 1000 - (u.ts || 0)) / 60);
+  return `<div class="arow-usage">${cell(t("5시간"), u.session, u.session_reset_ts)}${cell(t("주간"), u.week, u.week_reset_ts)}${u.fable_unknown ? "" : cell("Fable", u.fable, u.fable_reset_ts)}
+    ${age >= 5 || u.stale_error ? `<span class="muted">${age}${esc(t("분 전 값"))}</span>` : ""}</div>`;
+}
+
 async function acctRefresh() {
   let r;
   try { r = await apiM(AC.mid, "accounts"); }
@@ -157,7 +177,8 @@ async function acctRefresh() {
           ${a.isDefault ? `<span class="chip">${esc(t("머신 기본"))}</span>` : ""}
           ${a.active ? `<span class="chip live">${esc(t("사용 중"))}</span>` : ""}
           ${a.loggedIn && a.remoteControl === false ? `<span class="chip warn" title="${esc(t("이 조직은 원격 제어를 막아 두어 이 매니저로 세션을 열 수 없습니다"))}">${esc(t("원격 제어 막힘"))}</span>` : ""}</div>
-        <div class="arow-sub">${who}${a.error ? ` · <span class="warn-text">${esc(a.error)}</span>` : ""}</div></div>
+        <div class="arow-sub">${who}${a.error ? ` · <span class="warn-text">${esc(a.error)}</span>` : ""}</div>
+        ${usageHtml(a.usage)}</div>
       <div class="arow-btns">
         ${a.active ? "" : `<button class="btn sm primary" data-act="acct-use" data-i="${i}">${esc(t("사용"))}</button>`}
         <button class="btn sm" data-act="acct-login" data-i="${i}">${esc(a.loggedIn ? t("다시 로그인") : t("로그인"))}</button>

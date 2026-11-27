@@ -121,6 +121,7 @@ const EN = {
   "등록 + 배포 시작… (수십 초)": "Registering and deploying… (tens of seconds)", "배포 완료: ": "Deployed: ",
   "배포 진행 중 — 잠시 후 새로고침하세요": "Still deploying — refresh in a moment",
   // accounts
+  "5시간": "5h", "주간": "Week", "곧": "soon", "사용량 못 읽음": "usage unavailable", "분 전 값": " min old",
   "클로드 계정": "Claude accounts", "쓸 수 있는 머신이 없습니다": "No usable machine", "로그인 안 됨": "not signed in",
   "사용 중": "in use", "사용": "Use", "로그인": "Sign in", "다시 로그인": "Sign in again", "계정 없음": "No accounts",
   "원격 제어 막힘": "Remote Control blocked",
