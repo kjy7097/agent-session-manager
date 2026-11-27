@@ -12,6 +12,7 @@ import json
 import socket
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,6 +98,7 @@ def build_registry(cfg: dict) -> list[dict]:
 # ---- moving a session between machines ----------------------------------
 # token -> {state: running|done|failed, stage, bytes, total, cwd, error}
 _moves: dict = {}
+_usage_cache: dict = {}   # /api/usage, 30 s
 _MOVE_MSG = {
     "live": "실행 중인 세션입니다. 먼저 종료하세요",
     "not found": "세션을 찾을 수 없습니다",
@@ -268,6 +270,8 @@ def _make_handler(cfg: dict):
                 return self._json({"machines": updater.status})
             if u.path == "/api/presence":
                 return self._json(self._presence())
+            if u.path == "/api/usage":
+                return self._json(self._usage())
             if u.path.startswith("/api/m/"):
                 return self._proxy("GET")
             return self._json({"error": "not found"}, 404)
@@ -305,6 +309,41 @@ def _make_handler(cfg: dict):
             if p.startswith("/api/m/"):
                 return self._proxy("POST")
             return self._json({"error": "not found"}, 404)
+
+        def _usage(self):
+            """Plan usage per Claude account across every machine. The same login on
+            several machines shares one quota, so rows are merged by (email,
+            organization) and the freshest readable value wins. Cached 30 seconds:
+            the Now page asks on every redraw."""
+            from concurrent.futures import ThreadPoolExecutor
+            now = time.time()
+            if now - _usage_cache.get("at", 0) < 30 and "data" in _usage_cache:
+                return _usage_cache["data"]
+            machines = [m for m in refresh() if m.get("baseUrl") and m.get("online")]
+
+            def one(m):
+                try:
+                    return m, _agent_json(registry, m["id"], "GET", "usage", timeout=20).get("accounts") or []
+                except Exception:
+                    return m, []
+
+            with ThreadPoolExecutor(max(1, len(machines))) as ex:
+                got = list(ex.map(one, machines))
+            merged = {}
+            for m, rows in got:
+                for r in rows:
+                    key = (r.get("email"), r.get("orgUuid") or r.get("orgName"))
+                    cur = merged.setdefault(key, {"email": r.get("email"), "orgName": r.get("orgName"),
+                                                  "orgUuid": r.get("orgUuid"), "usage": None, "machines": []})
+                    cur["machines"].append({"id": m["id"], "name": m.get("name") or m["id"], "account": r.get("name") or ""})
+                    u = r.get("usage") or {}
+                    best = cur["usage"] or {}
+                    if (u.get("ok"), u.get("ts", 0)) > (best.get("ok", False), best.get("ts", 0)):
+                        cur["usage"] = u
+            data = {"accounts": sorted(merged.values(), key=lambda a: (a.get("orgName") or "", a.get("email") or "")),
+                    "at": int(now)}
+            _usage_cache.update(at=now, data=data)
+            return data
 
         def _presence(self):
             """Which machine the user is sitting at: the one with the most recent

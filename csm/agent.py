@@ -911,6 +911,8 @@ def _make_handler(agent: Agent):
                 return self._export((q.get("sessionId") or [""])[0])
             if u.path == "/accounts":
                 return self._send(accounts.list_accounts())
+            if u.path == "/usage":
+                return self._send(accounts.usage_overview())
             if u.path == "/skills":
                 return self._send(agent.skills_list())
             if u.path == "/skills/pull":

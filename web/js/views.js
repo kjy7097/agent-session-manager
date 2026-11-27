@@ -178,12 +178,14 @@ export function renderHome(force) {
     const ok = m.online && m.agentReady && !S.folderErr[m.id], n = (S.live[m.id] || []).length;
     return `<span class="mchip${ok ? "" : " off"}">${osIcon(m.os)} ${esc(m.name)}${ok ? (n ? ` <b>● ${n}</b>` : "") : ` · ${esc(t("연결 안 됨"))}`}</span>`;
   }).join("");
+  const usageStrip = accountUsageStrip();
   const waitRows = [...waiting.map(row), ...panes.filter(x => x.a.status === "blocked").map(paneRow)];
   const runRows = [...running.map(row), ...panes.filter(x => x.a.status !== "blocked").map(paneRow)];
   const html = `<div class="page">
     <div class="page-head"><h2>${esc(t("지금"))}</h2><span class="grow"></span>
       <button class="btn primary" data-act="new-anywhere">${esc(t("＋ 새 세션"))}</button>
       <button class="icon" data-act="refresh" title="${esc(t("새로고침"))}" aria-label="${esc(t("새로고침"))}">↻</button></div>
+    ${usageStrip}
     <div class="strip">${strip}</div>
     ${section(t("응답 필요"), waitRows.length, waitRows, "wait")}
     ${section(t("실행 중"), runRows.length, runRows)}
@@ -198,6 +200,43 @@ export function renderHome(force) {
   $("#view").innerHTML = html;
 }
 on("home-more", () => { moreRecent = !moreRecent; renderHome(true); });
+
+// ---- plan usage per Claude account (top of the Now page) ---------------------
+// One card per login (the same login on several machines shares one quota):
+// 5-hour, weekly and weekly Fable use, each with the time left to its reset.
+let USAGE = null, usageAt = 0, usageBusy = false;
+function loadUsage() {
+  if (usageBusy || Date.now() - usageAt < 60000) return;
+  usageBusy = true;
+  api("usage").then(r => { USAGE = r.accounts || []; usageAt = Date.now(); renderHome(true); })
+    .catch(() => { usageAt = Date.now(); })
+    .finally(() => { usageBusy = false; });
+}
+function resetIn(ts) {
+  if (!ts) return "";
+  const s = Math.floor(ts - Date.now() / 1000);
+  if (s <= 0) return t("곧");
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d${h}h` : (h ? `${h}h${String(m).padStart(2, "0")}m` : `${m}m`);
+}
+function gauge(label, p, ts) {
+  if (p == null) return "";
+  const cls = p >= 90 ? "bad" : p >= 70 ? "warn" : "ok";
+  return `<span class="ugauge ${cls}"><span class="ulabel">${esc(label)}</span><span class="ubar"><i style="width:${Math.min(100, p)}%"></i></span><b>${p}%</b><span class="muted">${esc(resetIn(ts))}</span></span>`;
+}
+function accountUsageStrip() {
+  loadUsage();
+  if (!USAGE || !USAGE.length) return "";
+  const cards = USAGE.map(a => {
+    const u = a.usage || {}, who = `${esc((a.email || "").split("@")[0])}<span class="muted"> · ${esc(a.orgName || "")}</span>`;
+    const where = (a.machines || []).map(m => m.name).join(", ");
+    const body = u.ok
+      ? gauge(t("5시간"), u.session, u.session_reset_ts) + gauge(t("주간"), u.week, u.week_reset_ts) + (u.fable_unknown ? "" : gauge("Fable", u.fable, u.fable_reset_ts))
+      : `<span class="muted">${esc(t("사용량 못 읽음"))}${u.error ? ": " + esc(u.error) : ""}</span>`;
+    return `<div class="ucard" title="${esc(a.email || "")} · ${esc(where)}"><div class="ucard-who">${who}</div><div class="ucard-g">${body}</div></div>`;
+  }).join("");
+  return `<div class="ustrip">${cards}</div>`;
+}
 
 // "new session" with no folder in hand: offer the folders last worked in
 let whereRows = [];

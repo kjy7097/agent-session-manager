@@ -250,6 +250,32 @@ def list_accounts() -> dict:
     return {"accounts": [r for r in rows if r], "active": active(), "orgs": known_orgs()}
 
 
+def usage_overview() -> dict:
+    """Every login on this machine with its plan usage, cheaply: identity comes from
+    each account's .claude.json and usage from the shared two-minute cache, so no
+    claude process is started (the account list runs `claude auth status` per row)."""
+    from . import usage
+    names = [""]
+    d = accounts_dir()
+    if d.is_dir():
+        names += sorted(p.name for p in d.iterdir() if p.is_dir())
+    out = []
+    for n in names:
+        try:
+            oa = (json.loads(_config_file(n).read_text(encoding="utf-8")).get("oauthAccount") or {})
+        except (OSError, ValueError):
+            oa = {}
+        if not oa.get("emailAddress"):
+            continue
+        try:
+            u = usage.get(n)
+        except Exception as e:
+            u = {"ok": False, "error": str(e)}
+        out.append({"name": n, "email": oa.get("emailAddress"), "orgName": oa.get("organizationName"),
+                    "orgUuid": oa.get("organizationUuid"), "usage": u})
+    return {"accounts": out}
+
+
 def _link(src: Path, dst: Path) -> None:
     """Point dst at src. Junctions and symlinks both need the target to exist,
     and on Windows a file symlink needs privileges a directory junction doesn't,
